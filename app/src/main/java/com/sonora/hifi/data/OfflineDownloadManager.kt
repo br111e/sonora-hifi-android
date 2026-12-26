@@ -45,21 +45,36 @@ class OfflineDownloadManager(private val context: Context) {
 
         try {
             updateProgress(track.id, 0.02f)
-            val reqBuilder = Request.Builder()
-                .url(url)
-                .header("Accept", "*/*")
-            track.streamUserAgent?.takeIf { it.isNotBlank() }?.let { ua ->
-                reqBuilder.header("User-Agent", ua)
-            } ?: reqBuilder.header("User-Agent", "SonoraHiFi/1.0 (Android)")
-            val request = reqBuilder.build()
-            val response = client.newCall(request).execute()
-            if (!response.isSuccessful) {
+            // UA harus cocok dgn client yang me-resolve URL (googlevideo 403 kalau UA lain) + headers YouTube.
+            val uaCandidates = listOfNotNull(
+                track.streamUserAgent?.takeIf { it.isNotBlank() },
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+                "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12; en_US; Quest 3 Build/)"
+            ).distinct()
+            var response: okhttp3.Response? = null
+            var lastCode = 0
+            for (ua in uaCandidates) {
+                val request = Request.Builder()
+                    .url(url)
+                    .header("User-Agent", ua)
+                    .header("Referer", "https://www.youtube.com/")
+                    .header("Origin", "https://www.youtube.com")
+                    .header("Accept", "*/*")
+                    .build()
+                val r = client.newCall(request).execute()
+                if (r.isSuccessful) { response = r; break }
+                lastCode = r.code
+                r.close()
+                if (lastCode != 403) break
+            }
+            if (response == null) {
                 clearProgress(track.id)
-                val hint = if (response.code == 403) "HTTP 403 (akses stream ditolak server/VPN)" else "HTTP ${response.code}"
+                val hint = if (lastCode == 403) "HTTP 403 (akses stream ditolak server/VPN)" else "HTTP $lastCode"
                 return@withContext Result.failure(IllegalStateException(hint))
             }
+            val resp = response!!
 
-            val body = response.body ?: run {
+            val body = resp.body ?: run {
                 clearProgress(track.id)
                 return@withContext Result.failure(IllegalStateException("Response body kosong"))
             }
