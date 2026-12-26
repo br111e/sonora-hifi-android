@@ -22,6 +22,9 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -51,6 +54,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -73,6 +77,7 @@ import androidx.compose.ui.unit.sp
 import androidx.media3.common.Player
 import com.sonora.hifi.audio.LiveDecoderFormat
 import com.sonora.hifi.model.AudioDeviceStatus
+import com.sonora.hifi.model.LyricLine
 import com.sonora.hifi.model.EqState
 import com.sonora.hifi.model.Playlist
 import com.sonora.hifi.model.Track
@@ -105,7 +110,7 @@ fun NowPlayingScreen(
     onToggleLike: () -> Unit,
     onDownloadOffline: () -> Unit,
     onOpenEqualizer: () -> Unit,
-    lyrics: List<String> = track.lyrics,
+    lyrics: List<LyricLine> = track.lyrics.map { LyricLine(-1L, it) },
     playlists: List<Playlist> = emptyList(),
     onAddToPlaylist: (String) -> Unit = {}
 ) {
@@ -497,7 +502,7 @@ fun NowPlayingScreen(
                 letterSpacing = 1.sp,
                 color = SonoraColors.StoneMuted
             )
-            val shownLyrics = lyrics.ifEmpty { track.lyrics }
+            val shownLyrics = if (lyrics.isNotEmpty()) lyrics else track.lyrics.map { LyricLine(-1L, it) }
             if (shownLyrics.isEmpty()) {
                 Text(
                     text = "Lirik belum tersedia untuk lagu ini",
@@ -505,14 +510,38 @@ fun NowPlayingScreen(
                     color = SonoraColors.StoneDim
                 )
             } else {
-                shownLyrics.forEachIndexed { idx, line ->
-                    Text(
-                        text = line,
-                        fontSize = 15.sp,
-                        fontWeight = if (idx == 0) FontWeight.SemiBold else FontWeight.Medium,
-                        color = if (idx == 0) SonoraColors.Alabaster else SonoraColors.StoneMuted,
-                        lineHeight = 22.sp
-                    )
+                val synced = shownLyrics.any { it.timeMs >= 0L }
+                val activeIndex = if (synced) {
+                    shownLyrics.indexOfLast { it.timeMs <= positionMs }.coerceAtLeast(0)
+                } else 0
+                val lyricState = rememberLazyListState()
+                LaunchedEffect(activeIndex, synced) {
+                    if (synced && shownLyrics.isNotEmpty()) {
+                        lyricState.animateScrollToItem((activeIndex - 2).coerceAtLeast(0))
+                    }
+                }
+                LazyColumn(
+                    state = lyricState,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(if (synced) 200.dp else 180.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    itemsIndexed(shownLyrics) { idx, line ->
+                        val isActive = synced && idx == activeIndex
+                        Text(
+                            text = line.text,
+                            fontSize = 15.sp,
+                            fontWeight = if (isActive || (!synced && idx == 0)) FontWeight.SemiBold else FontWeight.Medium,
+                            color = when {
+                                isActive -> SonoraColors.Alabaster
+                                synced -> SonoraColors.StoneDim
+                                idx == 0 -> SonoraColors.Alabaster
+                                else -> SonoraColors.StoneMuted
+                            },
+                            lineHeight = 22.sp
+                        )
+                    }
                 }
             }
         }

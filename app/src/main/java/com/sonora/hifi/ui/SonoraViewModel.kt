@@ -78,13 +78,13 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
     private val lyricsClient = com.sonora.hifi.data.LyricsClient()
     private var lyricsJob: kotlinx.coroutines.Job? = null
 
-    private val _lyrics = MutableStateFlow<List<String>>(emptyList())
-    val lyrics: StateFlow<List<String>> = _lyrics.asStateFlow()
+    private val _lyrics = MutableStateFlow<List<com.sonora.hifi.model.LyricLine>>(emptyList())
+    val lyrics: StateFlow<List<com.sonora.hifi.model.LyricLine>> = _lyrics.asStateFlow()
 
     private fun refreshLyrics(track: Track) {
         lyricsJob?.cancel()
         if (track.lyrics.isNotEmpty()) {
-            _lyrics.value = track.lyrics
+            _lyrics.value = track.lyrics.map { com.sonora.hifi.model.LyricLine(-1L, it) }
             return
         }
         _lyrics.value = emptyList()
@@ -146,6 +146,7 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
     private var lastAutoPresetCategory: OutputDeviceCategory? = null
     private var searchJob: Job? = null
     private var activeQueue: List<Track> = emptyList()
+    private var queueIsPlaylist: Boolean = false
 
     init {
         detector.start()
@@ -332,6 +333,8 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
             }.ifEmpty { listOf(resolvedSelected) }
 
             activeQueue = filteredQueue.map { if (it.id == resolvedSelected.id) resolvedSelected else it }
+            val qIds = activeQueue.map { it.id }
+            queueIsPlaylist = repo.playlistTracks.value.values.any { pl -> pl.isNotEmpty() && pl.map { it.id } == qIds }
 
             _currentTrack.value = resolvedSelected
             _durationMs.value = resolvedSelected.durationMs
@@ -379,10 +382,17 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
         val q = activeQueue.ifEmpty { tracks.value }
         if (q.isEmpty()) return
         val curIdx = q.indexOfFirst { it.id == _currentTrack.value?.id }
-        if (!_shuffleEnabled.value && (curIdx == q.lastIndex || curIdx < 0)) {
-            // Ujung antrean: ambil rekomendasi YouTube untuk lagu terakhir (radio), jangan muter ulang file downloadan.
-            loadRelatedAndPlay(q)
-            return
+        if (curIdx == q.lastIndex || curIdx < 0) {
+            if (queueIsPlaylist) {
+                // Playlist: muter ulang dari lagu pertama, JANGAN lari ke rekomendasi YouTube.
+                if (q.isNotEmpty()) playTrack(q.first(), q)
+                return
+            }
+            if (!_shuffleEnabled.value) {
+                // Ujung antrean non-playlist: ambil rekomendasi YouTube (radio).
+                loadRelatedAndPlay(q)
+                return
+            }
         }
         val nextIdx = if (_shuffleEnabled.value && q.size > 1) {
             (q.indices - curIdx).random()
@@ -554,7 +564,12 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun addToPlaylist(playlistId: String, trackId: String) {
-        repo.addTrackToPlaylist(playlistId, trackId)
+        val track = _currentTrack.value?.takeIf { it.id == trackId }
+            ?: searchResults.value.firstOrNull { it.id == trackId }
+            ?: tracks.value.firstOrNull { it.id == trackId }
+            ?: repo.playlistTracks.value.values.flatten().firstOrNull { it.id == trackId }
+        if (track != null) repo.addTrackToPlaylist(playlistId, track)
+        else repo.addTrackToPlaylist(playlistId, trackId)
         val name = playlists.value.firstOrNull { it.id == playlistId }?.name ?: "playlist"
         showToast("Ditambahkan ke $name")
     }

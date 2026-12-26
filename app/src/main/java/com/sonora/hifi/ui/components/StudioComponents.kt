@@ -1,6 +1,9 @@
 package com.sonora.hifi.ui.components
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.util.LruCache
+import androidx.compose.ui.platform.LocalDensity
 import android.net.Uri
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -96,6 +99,28 @@ fun demoCoverDrawableRes(trackIdOrTitle: String): Int? {
     }
 }
 
+/** Shared downsampled cover cache — keeps RAM low on 4 GB devices. */
+private object CoverMemory {
+    private val maxKb = (Runtime.getRuntime().maxMemory() / 1024 / 8).toInt().coerceIn(8 * 1024, 24 * 1024)
+    private val cache = object : LruCache<String, ImageBitmap>(maxKb) {
+        override fun sizeOf(key: String, value: ImageBitmap): Int =
+            (value.width * value.height * 4 / 1024).coerceAtLeast(1)
+    }
+
+    fun get(key: String): ImageBitmap? = cache.get(key)
+    fun put(key: String, bmp: ImageBitmap) { cache.put(key, bmp) }
+
+    fun decodeDownsampled(bytes: ByteArray, targetPx: Int): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+        var sample = 1
+        while (maxDim / sample > (targetPx * 2).coerceAtLeast(128)) sample *= 2
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+    }
+}
+
 @Composable
 fun RemoteOrProceduralCover(
     title: String,
@@ -108,13 +133,16 @@ fun RemoteOrProceduralCover(
     trackId: String? = null
 ) {
     val context = LocalContext.current
-    var loadedBitmap by remember(coverUri) { mutableStateOf<ImageBitmap?>(null) }
+    val targetPx = with(LocalDensity.current) { size.roundToPx() }.coerceAtLeast(96)
+    val cacheKey = "${coverUri ?: ""}|$targetPx"
+    var loadedBitmap by remember(cacheKey) { mutableStateOf<ImageBitmap?>(null) }
     val localRes = remember(trackId, title, coverUri) {
         if (coverUri.isNullOrBlank()) demoCoverDrawableRes(trackId ?: title) else null
     }
 
-    LaunchedEffect(coverUri) {
-        loadedBitmap = null
+    LaunchedEffect(cacheKey) {
+        loadedBitmap = CoverMemory.get(cacheKey)
+        if (loadedBitmap != null) return@LaunchedEffect
         val uriStr = coverUri ?: return@LaunchedEffect
         loadedBitmap = withContext(Dispatchers.IO) {
             try {
@@ -125,15 +153,16 @@ fun RemoteOrProceduralCover(
                         .build()
                     coverHttpClient.newCall(req).execute().use { resp ->
                         if (resp.isSuccessful) {
-                            resp.body?.byteStream()?.use { stream ->
-                                BitmapFactory.decodeStream(stream)?.asImageBitmap()
-                            }
+                            val bytes = resp.body?.bytes() ?: return@use null
+                            CoverMemory.decodeDownsampled(bytes, targetPx)?.asImageBitmap()
+                                ?.also { CoverMemory.put(cacheKey, it) }
                         } else null
                     }
                 } else {
-                    context.contentResolver.openInputStream(Uri.parse(uriStr))?.use { stream ->
-                        BitmapFactory.decodeStream(stream)?.asImageBitmap()
+                    val bmp = context.contentResolver.openInputStream(Uri.parse(uriStr))?.use { stream ->
+                        BitmapFactory.decodeStream(stream)
                     }
+                    bmp?.asImageBitmap()?.also { CoverMemory.put(cacheKey, it) }
                 }
             } catch (_: Throwable) {
                 null

@@ -53,6 +53,12 @@ class SonoraRepository(private val context: Context) {
 
     private fun registerTracks(list: List<Track>) {
         list.forEach { catalog[it.id] = it }
+        if (catalog.size > 600) {
+            val keep = catalog.keys.toList().takeLast(400)
+            val trimmed = keep.associateWith { catalog.getValue(it) }
+            catalog.clear()
+            catalog.putAll(trimmed)
+        }
     }
 
     private fun applyOffline(list: List<Track>): List<Track> {
@@ -108,6 +114,7 @@ class SonoraRepository(private val context: Context) {
             )
             saveStore()
         }
+        registerTracks(persisted.savedTracks)
         _likedIds.value = persisted.likedTrackIds.toSet()
         rebuildPlaylists()
         rebuildTrackList()
@@ -196,6 +203,7 @@ class SonoraRepository(private val context: Context) {
             }.getOrNull().orEmpty().filter { it.sourceType == TrackSourceType.PIPED_STREAM }
             if (tracks.isEmpty()) continue
             registerTracks(tracks)
+            persistTracks(tracks.take(15))
             added += Playlist(
                 id = id,
                 name = name,
@@ -392,7 +400,28 @@ class SonoraRepository(private val context: Context) {
         saveStore()
     }
 
+    private fun persistTracks(list: List<Track>) {
+        if (list.isEmpty()) return
+        val merged = (list + persisted.savedTracks).distinctBy { it.id }.take(400)
+        persisted = persisted.copy(savedTracks = merged)
+        registerTracks(merged)
+        saveStore()
+    }
+
     fun addTrackToPlaylist(playlistId: String, trackId: String) {
+        val updated = persisted.playlists.map { pl ->
+            if (pl.id == playlistId && trackId !in pl.trackIds) {
+                pl.copy(trackIds = pl.trackIds + trackId)
+            } else pl
+        }
+        persisted = persisted.copy(playlists = updated)
+        rebuildPlaylists()
+        saveStore()
+    }
+
+    fun addTrackToPlaylist(playlistId: String, track: Track) {
+        persistTracks(listOf(track))
+        val trackId = track.id
         val updated = persisted.playlists.map { pl ->
             if (pl.id == playlistId && trackId !in pl.trackIds) {
                 pl.copy(trackIds = pl.trackIds + trackId)

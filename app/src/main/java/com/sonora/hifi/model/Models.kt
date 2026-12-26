@@ -90,6 +90,12 @@ data class AudioDeviceStatus(
 )
 
 @Serializable
+data class LyricLine(
+    val timeMs: Long = -1L,   // -1 = lirik plain (tidak sinkron)
+    val text: String = ""
+)
+
+@Serializable
 data class EqState(
     val enabled: Boolean = true,
     val autoSwitchOnDevice: Boolean = true,
@@ -118,7 +124,8 @@ data class PersistedStore(
     val navidromeConfig: NavidromeConfig = NavidromeConfig(),
     val downloadQuality: String = "256",
     val streamQuality: String = "auto",
-    val downloadWifiOnly: Boolean = false
+    val downloadWifiOnly: Boolean = false,
+    val savedTracks: List<Track> = emptyList()
 )
 
 object EqPresets {
