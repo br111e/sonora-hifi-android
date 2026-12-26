@@ -191,6 +191,7 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
     private fun loadInitialAdFreeStreams() {
         viewModelScope.launch {
             val count = repo.refreshAdFreeDiscovery()
+            runCatching { repo.ensureCuratedPlaylists() }
             if (_currentTrack.value == null && count > 0) {
                 _currentTrack.value = tracks.value.firstOrNull()
             }
