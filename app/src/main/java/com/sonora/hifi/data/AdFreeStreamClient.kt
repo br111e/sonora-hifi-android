@@ -59,9 +59,10 @@ class AdFreeStreamClient {
         withContext(Dispatchers.IO) {
             val results = mutableListOf<Track>()
 
-            // YouTube Music (ad-free) selalu dicari saat ada query — customBase opsional.
-            if (query.isNotBlank()) {
-                results += ytClient.search(query, pipedBaseUrl)
+            // YouTube Music (ad-free): pakai query, atau nama genre kalau user klik chip genre.
+            val ytQuery = query.ifBlank { genre.orEmpty() }
+            if (ytQuery.isNotBlank()) {
+                results += ytClient.search(ytQuery, pipedBaseUrl)
             }
 
             val audiusUrl = if (!genre.isNullOrBlank()) {

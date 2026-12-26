@@ -57,18 +57,27 @@ object SonoraTubeClient {
     }
 
     /** Search YouTube Music songs (InnerTube / WEB_REMIX with YT Music song filter). */
-    suspend fun search(query: String, limit: Int = 25): List<Track> = withContext(Dispatchers.IO) {
+    suspend fun search(query: String, limit: Int = 60): List<Track> = withContext(Dispatchers.IO) {
         if (query.isBlank()) return@withContext emptyList()
         ensureLocale()
-        val result = runCatching {
+        ensureVisitorData()
+        val first = runCatching {
             YouTube.search(query.trim(), YouTube.SearchFilter.FILTER_SONG).getOrNull()
         }.getOrNull() ?: return@withContext emptyList()
 
-        result.items
-            .filterIsInstance<SongItem>()
-            .take(limit)
-            .map(::songToTrack)
-            .distinctBy { it.id }
+        val songs = mutableListOf<SongItem>()
+        songs += first.items.filterIsInstance<SongItem>()
+        var cont = first.continuation
+        var pages = 0
+        while (cont != null && songs.size < limit && pages < 3) {
+            val next = runCatching { YouTube.searchContinuation(cont).getOrNull() }.getOrNull() ?: break
+            val fresh = next.items.filterIsInstance<SongItem>().filter { s -> songs.none { it.id == s.id } }
+            if (fresh.isEmpty()) break
+            songs += fresh
+            cont = next.continuation
+            pages++
+        }
+        songs.take(limit).map(::songToTrack).distinctBy { it.id }
     }
 
     private fun songToTrack(song: SongItem): Track = Track(
