@@ -46,6 +46,27 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
     val searchResults: StateFlow<List<Track>> = repo.searchResults
     val playlists: StateFlow<List<Playlist>> = repo.playlists
     val playlistTracks: StateFlow<Map<String, List<Track>>> = repo.playlistTracks
+
+    private val lyricsClient = com.sonora.hifi.data.LyricsClient()
+    private var lyricsJob: kotlinx.coroutines.Job? = null
+
+    private val _lyrics = MutableStateFlow<List<String>>(emptyList())
+    val lyrics: StateFlow<List<String>> = _lyrics.asStateFlow()
+
+    private fun refreshLyrics(track: Track) {
+        lyricsJob?.cancel()
+        if (track.lyrics.isNotEmpty()) {
+            _lyrics.value = track.lyrics
+            return
+        }
+        _lyrics.value = emptyList()
+        lyricsJob = viewModelScope.launch {
+            val lines = runCatching {
+                lyricsClient.fetchLyrics(track.title, track.artist, track.durationMs)
+            }.getOrNull().orEmpty()
+            if (_currentTrack.value?.id == track.id) _lyrics.value = lines
+        }
+    }
     val likedIds: StateFlow<Set<String>> = repo.likedIds
     val eqState: StateFlow<EqState> = repo.eqState
     val navidromeConfig: StateFlow<NavidromeConfig> = repo.navidromeConfig
@@ -164,7 +185,10 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
 
                     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                         val id = mediaItem?.mediaId ?: return
-                        (tracks.value + searchResults.value).find { it.id == id }?.let { _currentTrack.value = it }
+                        (tracks.value + searchResults.value).find { it.id == id }?.let {
+                            _currentTrack.value = it
+                            refreshLyrics(it)
+                        }
                     }
 
                     override fun onPlaybackStateChanged(playbackState: Int) {
@@ -260,6 +284,7 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
 
             _currentTrack.value = resolvedSelected
             _durationMs.value = resolvedSelected.durationMs
+            refreshLyrics(resolvedSelected)
 
             val playableUri = resolvedSelected.localOfflinePath?.let { "file://$it" } ?: resolvedSelected.uri
             AudioSessionBridge.registerStreamUserAgent(playableUri, resolvedSelected.streamUserAgent)
@@ -432,6 +457,12 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
 
     fun toggleLike(trackId: String) {
         repo.toggleLike(trackId)
+    }
+
+    fun addToPlaylist(playlistId: String, trackId: String) {
+        repo.addTrackToPlaylist(playlistId, trackId)
+        val name = playlists.value.firstOrNull { it.id == playlistId }?.name ?: "playlist"
+        showToast("Ditambahkan ke $name")
     }
 
     fun createPlaylist(name: String, desc: String, trackId: String? = null) {

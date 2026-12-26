@@ -35,13 +35,26 @@ import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Speaker
+import android.content.Intent
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.PlaylistAdd
+import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,12 +65,14 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.Player
 import com.sonora.hifi.audio.LiveDecoderFormat
 import com.sonora.hifi.model.AudioDeviceStatus
 import com.sonora.hifi.model.EqState
 import com.sonora.hifi.model.OutputDeviceCategory
+import com.sonora.hifi.model.Playlist
 import com.sonora.hifi.model.Track
 import com.sonora.hifi.model.TrackSourceType
 import com.sonora.hifi.ui.components.HiResBadge
@@ -87,8 +102,15 @@ fun NowPlayingScreen(
     onCycleRepeat: () -> Unit,
     onToggleLike: () -> Unit,
     onDownloadOffline: () -> Unit,
-    onOpenEqualizer: () -> Unit
+    onOpenEqualizer: () -> Unit,
+    lyrics: List<String> = track.lyrics,
+    playlists: List<Playlist> = emptyList(),
+    onAddToPlaylist: (String) -> Unit = {}
 ) {
+    var menuOpen by remember { mutableStateOf(false) }
+    var showAddToPlaylist by remember { mutableStateOf(false) }
+    var showPlaylistList by remember { mutableStateOf(false) }
+    val ctx = LocalContext.current
     val safeDur = durationMs.coerceAtLeast(1L)
     val progress = (positionMs.toFloat() / safeDur.toFloat()).coerceIn(0f, 1f)
     val topBg = lerp(Color(track.accentHex), SonoraColors.Obsidian, 0.52f)
@@ -138,8 +160,57 @@ fun NowPlayingScreen(
                 )
             }
 
-            IconButton(onClick = onOpenEqualizer) {
-                Icon(Icons.Rounded.GraphicEq, contentDescription = "Equalizer", tint = SonoraColors.SignalCoral)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onOpenEqualizer) {
+                    Icon(Icons.Rounded.GraphicEq, contentDescription = "Equalizer", tint = SonoraColors.SignalCoral)
+                }
+                Box {
+                    IconButton(onClick = { menuOpen = true }) {
+                        Icon(Icons.Rounded.MoreVert, contentDescription = "Menu", tint = Color.White)
+                    }
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Bagikan") },
+                            leadingIcon = { Icon(Icons.Rounded.Share, null) },
+                            onClick = {
+                                menuOpen = false
+                                val vid = track.uri.removePrefix("piped://")
+                                val link = if (track.uri.startsWith("piped://")) "https://music.youtube.com/watch?v=$vid" else ""
+                                val text = listOf("${track.title} — ${track.artist}", link).filter { it.isNotBlank() }.joinToString("\n")
+                                val send = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_TEXT, text)
+                                }
+                                ctx.startActivity(Intent.createChooser(send, "Bagikan lagu"))
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Masukkan ke playlist") },
+                            leadingIcon = { Icon(Icons.Rounded.PlaylistAdd, null) },
+                            onClick = {
+                                menuOpen = false
+                                showAddToPlaylist = true
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Daftar playlist") },
+                            leadingIcon = { Icon(Icons.Rounded.QueueMusic, null) },
+                            onClick = {
+                                menuOpen = false
+                                showPlaylistList = true
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(if (track.isOfflineAvailable) "Sudah diunduh" else "Download lagu") },
+                            leadingIcon = { Icon(if (track.isOfflineAvailable) Icons.Rounded.CheckCircle else Icons.Rounded.Download, null) },
+                            enabled = !track.isOfflineAvailable,
+                            onClick = {
+                                menuOpen = false
+                                onDownloadOffline()
+                            }
+                        )
+                    }
+                }
             }
         }
 
@@ -310,22 +381,29 @@ fun NowPlayingScreen(
         }
 
         // Spotify-Style Colorful Lyrics Card
-        if (track.lyrics.isNotEmpty()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(lerp(Color(track.accentHex), Color(0xFF1A1A1F), 0.45f))
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(lerp(Color(track.accentHex), Color(0xFF1A1A1F), 0.45f))
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = "Lirik",
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White
+            )
+            val shownLyrics = lyrics.ifEmpty { track.lyrics }
+            if (shownLyrics.isEmpty()) {
                 Text(
-                    text = "Lirik",
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
+                    text = "Lirik belum tersedia untuk lagu ini",
+                    fontSize = 14.sp,
+                    color = Color.White.copy(alpha = 0.55f)
                 )
-                track.lyrics.forEach { line ->
+            } else {
+                shownLyrics.forEach { line ->
                     Text(
                         text = line,
                         fontSize = 17.sp,
@@ -338,6 +416,79 @@ fun NowPlayingScreen(
         }
 
         Spacer(modifier = Modifier.height(16.dp))
+
+        if (showAddToPlaylist) {
+            AlertDialog(
+                onDismissRequest = { showAddToPlaylist = false },
+                containerColor = SonoraColors.SurfaceElevated,
+                title = { Text("Masukkan ke playlist", color = Color.White) },
+                text = {
+                    Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                        if (playlists.isEmpty()) {
+                            Text("Belum ada playlist", color = Color.White.copy(alpha = 0.6f))
+                        }
+                        playlists.forEach { pl ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        onAddToPlaylist(pl.id)
+                                        showAddToPlaylist = false
+                                    }
+                                    .padding(vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Rounded.QueueMusic, null, tint = SonoraColors.SignalCoral)
+                                Spacer(modifier = Modifier.size(10.dp))
+                                Column {
+                                    Text(pl.name, color = Color.White, fontWeight = FontWeight.SemiBold)
+                                    Text("${pl.trackIds.size} lagu", fontSize = 11.sp, color = Color.White.copy(alpha = 0.6f))
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showAddToPlaylist = false }) { Text("Tutup") }
+                }
+            )
+        }
+
+        if (showPlaylistList) {
+            AlertDialog(
+                onDismissRequest = { showPlaylistList = false },
+                containerColor = SonoraColors.SurfaceElevated,
+                title = { Text("Daftar Playlist", color = Color.White) },
+                text = {
+                    Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                        if (playlists.isEmpty()) {
+                            Text("Belum ada playlist", color = Color.White.copy(alpha = 0.6f))
+                        }
+                        playlists.forEach { pl ->
+                            Column(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                                Text(
+                                    text = "${pl.name} • ${pl.trackIds.size} lagu",
+                                    color = Color.White,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                if (pl.description.isNotBlank()) {
+                                    Text(
+                                        text = pl.description,
+                                        fontSize = 11.sp,
+                                        color = Color.White.copy(alpha = 0.6f),
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showPlaylistList = false }) { Text("Tutup") }
+                }
+            )
+        }
     }
 }
 

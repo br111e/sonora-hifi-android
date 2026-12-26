@@ -209,7 +209,9 @@ class SonoraRepository(private val context: Context) {
         _playlists.value = all
         _playlistTracks.value = all.associate { pl ->
             pl.id to applyOffline(
-                pl.trackIds.mapNotNull { id -> catalog[id] ?: _tracks.value.firstOrNull { it.id == id } }
+                pl.trackIds.mapNotNull { id ->
+                    catalog[id] ?: _tracks.value.firstOrNull { it.id == id } ?: _searchResults.value.firstOrNull { it.id == id }
+                }
             )
         }
     }
@@ -222,7 +224,9 @@ class SonoraRepository(private val context: Context) {
         // keep playlist resolution & search results in sync with latest offline paths
         _playlistTracks.value = _playlists.value.associate { pl ->
             pl.id to applyOffline(
-                pl.trackIds.mapNotNull { id -> catalog[id] ?: merged.firstOrNull { it.id == id } }
+                pl.trackIds.mapNotNull { id ->
+                    catalog[id] ?: merged.firstOrNull { it.id == id } ?: _searchResults.value.firstOrNull { it.id == id }
+                }
             )
         }
         if (_searchResults.value.isNotEmpty()) {

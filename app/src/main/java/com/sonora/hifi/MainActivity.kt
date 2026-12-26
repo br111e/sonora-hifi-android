@@ -94,6 +94,7 @@ fun SonoraAppRoot(vm: SonoraViewModel = viewModel()) {
     val searchResults by vm.searchResults.collectAsState()
     val playlists by vm.playlists.collectAsState()
     val playlistTracks by vm.playlistTracks.collectAsState()
+    val lyrics by vm.lyrics.collectAsState()
     val likedIds by vm.likedIds.collectAsState()
     val eqState by vm.eqState.collectAsState()
     val navidromeConfig by vm.navidromeConfig.collectAsState()
@@ -353,7 +354,10 @@ fun SonoraAppRoot(vm: SonoraViewModel = viewModel()) {
                     onOpenEqualizer = {
                         showNowPlaying = false
                         currentTab = MainTab.EQUALIZER
-                    }
+                    },
+                    lyrics = lyrics,
+                    playlists = playlists,
+                    onAddToPlaylist = { plId -> vm.addToPlaylist(plId, active.id) }
                 )
             }
         }
