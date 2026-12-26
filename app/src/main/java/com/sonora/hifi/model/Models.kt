@@ -115,7 +115,10 @@ data class PersistedStore(
     val cachedStreamTracks: List<Track> = emptyList(),
     val offlinePaths: Map<String, String> = emptyMap(),
     val eqState: EqState = EqState(),
-    val navidromeConfig: NavidromeConfig = NavidromeConfig()
+    val navidromeConfig: NavidromeConfig = NavidromeConfig(),
+    val downloadQuality: String = "256",
+    val streamQuality: String = "auto",
+    val downloadWifiOnly: Boolean = false
 )
 
 object EqPresets {

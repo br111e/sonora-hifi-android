@@ -19,12 +19,16 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Tune
@@ -37,6 +41,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -564,10 +569,18 @@ fun LibraryScreen(
     onPlayTrack: (Track, List<Track>) -> Unit,
     onToggleLike: (String) -> Unit,
     onDownloadOffline: (Track) -> Unit,
-    onRemoveOffline: (Track) -> Unit
+    onRemoveOffline: (Track) -> Unit,
+    playlistTracks: Map<String, List<Track>> = emptyMap(),
+    downloadQuality: String = "256",
+    streamQuality: String = "auto",
+    downloadWifiOnly: Boolean = false,
+    onSetDownloadQuality: (String) -> Unit = {},
+    onSetStreamQuality: (String) -> Unit = {},
+    onSetDownloadWifiOnly: (Boolean) -> Unit = {}
 ) {
     var filter by remember { mutableStateOf(LibraryFilter.ALL) }
     var showCreatePlaylist by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
 
     val filteredTracks = remember(tracks, filter, likedIds) {
         tracks.filter { track ->
@@ -605,6 +618,9 @@ fun LibraryScreen(
                     color = SonoraColors.Alabaster
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    IconButton(onClick = { showSettings = true }) {
+                        Icon(Icons.Rounded.Settings, contentDescription = "Pengaturan", tint = SonoraColors.Alabaster)
+                    }
                     IconButton(onClick = onOpenStreamSources) {
                         Icon(Icons.Rounded.Tune, contentDescription = "Sumber Stream", tint = SonoraColors.Alabaster)
                     }
@@ -647,6 +663,50 @@ fun LibraryScreen(
                             fontWeight = FontWeight.SemiBold,
                             color = if (selected) Color.Black else SonoraColors.Alabaster
                         )
+                    }
+                }
+            }
+        }
+
+        if (playlists.isNotEmpty()) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Playlist (${playlists.size})",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = SonoraColors.Alabaster
+                    )
+                    playlists.forEach { pl ->
+                        val plTracks = playlistTracks[pl.id] ?: pl.trackIds.mapNotNull { id -> tracks.firstOrNull { it.id == id } }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(SonoraColors.SurfaceDark)
+                                .clickable(enabled = plTracks.isNotEmpty()) {
+                                    plTracks.firstOrNull()?.let { onPlayTrack(it, plTracks) }
+                                }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.QueueMusic, contentDescription = null, tint = SonoraColors.SignalCoral)
+                            Spacer(modifier = Modifier.size(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = pl.name,
+                                    color = SonoraColors.Alabaster,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${plTracks.size} lagu",
+                                    fontSize = 11.sp,
+                                    color = SonoraColors.StoneMuted
+                                )
+                            }
+                            Icon(Icons.Rounded.PlayArrow, contentDescription = "Putar playlist", tint = SonoraColors.Alabaster)
+                        }
                     }
                 }
             }
@@ -720,6 +780,68 @@ fun LibraryScreen(
                 TextButton(onClick = { showCreatePlaylist = false }) {
                     Text("Batal", color = SonoraColors.StoneMuted)
                 }
+            }
+        )
+    }
+
+    if (showSettings) {
+        AlertDialog(
+            onDismissRequest = { showSettings = false },
+            containerColor = SonoraColors.SurfaceElevated,
+            title = { Text("Pengaturan Audio", color = SonoraColors.Alabaster, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text("Kualitas Download", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = SonoraColors.Alabaster)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("128" to "128k", "192" to "192k", "256" to "256k", "max" to "Maks").forEach { (key, label) ->
+                            val sel = downloadQuality == key
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(if (sel) SonoraColors.SignalCoral else SonoraColors.SurfaceDark)
+                                    .clickable { onSetDownloadQuality(key) }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (sel) Color.Black else SonoraColors.Alabaster)
+                            }
+                        }
+                    }
+
+                    Text("Kualitas Streaming", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = SonoraColors.Alabaster)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("auto" to "Auto", "64" to "64k", "128" to "128k", "256" to "256k", "max" to "Maks").forEach { (key, label) ->
+                            val sel = streamQuality == key
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(if (sel) SonoraColors.SignalCoral else SonoraColors.SurfaceDark)
+                                    .clickable { onSetStreamQuality(key) }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (sel) Color.Black else SonoraColors.Alabaster)
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Download hanya via Wi-Fi",
+                            fontSize = 13.sp,
+                            color = SonoraColors.Alabaster,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Switch(checked = downloadWifiOnly, onCheckedChange = { onSetDownloadWifiOnly(it) })
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showSettings = false }) { Text("Tutup") }
             }
         )
     }

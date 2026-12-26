@@ -157,7 +157,17 @@ class SonoraRepository(private val context: Context) {
     private val _navidromeConfig = MutableStateFlow(persisted.navidromeConfig)
     val navidromeConfig: StateFlow<NavidromeConfig> = _navidromeConfig.asStateFlow()
 
+    private val _downloadQuality = MutableStateFlow(persisted.downloadQuality)
+    val downloadQuality: StateFlow<String> = _downloadQuality.asStateFlow()
+    private val _streamQuality = MutableStateFlow(persisted.streamQuality)
+    val streamQuality: StateFlow<String> = _streamQuality.asStateFlow()
+    private val _downloadWifiOnly = MutableStateFlow(persisted.downloadWifiOnly)
+    val downloadWifiOnly: StateFlow<Boolean> = _downloadWifiOnly.asStateFlow()
+
     init {
+        QualitySettings.downloadKbps = QualitySettings.kbpsFor(persisted.downloadQuality)
+        QualitySettings.streamKbps = QualitySettings.kbpsFor(persisted.streamQuality)
+        QualitySettings.downloadWifiOnly = persisted.downloadWifiOnly
         if (persisted.playlists.isEmpty()) {
             persisted = persisted.copy(
                 playlists = listOf(
@@ -217,7 +227,7 @@ class SonoraRepository(private val context: Context) {
     }
 
     private fun rebuildTrackList() {
-        val merged = (liveStreamTracks + demoTracks + localTracks + navidromeTracks + persisted.customTracks)
+        val merged = (liveStreamTracks + persisted.cachedStreamTracks + demoTracks + localTracks + navidromeTracks + persisted.customTracks)
             .distinctBy { it.id }
         registerTracks(merged)
         _tracks.value = applyOffline(merged)
@@ -238,7 +248,10 @@ class SonoraRepository(private val context: Context) {
         val bundle = streamClient.fetchHomeDiscovery()
         if (bundle.trendingTracks.isNotEmpty()) {
             liveStreamTracks = bundle.trendingTracks
-            persisted = persisted.copy(cachedStreamTracks = bundle.trendingTracks.take(20))
+            val downloaded = persisted.cachedStreamTracks.filter { persisted.offlinePaths.containsKey(it.id) }
+            persisted = persisted.copy(
+                cachedStreamTracks = (downloaded + bundle.trendingTracks).distinctBy { it.id }.take(60)
+            )
             saveStore()
         }
         if (bundle.featuredPlaylists.isNotEmpty()) {
@@ -275,10 +288,32 @@ class SonoraRepository(private val context: Context) {
         return combined
     }
 
-    suspend fun resolvePlayableTrack(track: Track): Track {
+    fun setDownloadQuality(label: String) {
+        persisted = persisted.copy(downloadQuality = label)
+        QualitySettings.downloadKbps = QualitySettings.kbpsFor(label)
+        _downloadQuality.value = label
+        saveStore()
+    }
+
+    fun setStreamQuality(label: String) {
+        persisted = persisted.copy(streamQuality = label)
+        QualitySettings.streamKbps = QualitySettings.kbpsFor(label)
+        _streamQuality.value = label
+        saveStore()
+    }
+
+    fun setDownloadWifiOnly(enabled: Boolean) {
+        persisted = persisted.copy(downloadWifiOnly = enabled)
+        QualitySettings.downloadWifiOnly = enabled
+        _downloadWifiOnly.value = enabled
+        saveStore()
+    }
+
+    suspend fun resolvePlayableTrack(track: Track, forDownload: Boolean = false): Track {
         if (track.sourceType == TrackSourceType.PIPED_STREAM && track.localOfflinePath == null) {
             val vid = track.uri.removePrefix("piped://")
-            val stream = streamClient.resolveYouTubeAudio(persisted.navidromeConfig.pipedInstanceUrl, vid)
+            val capKbps = if (forDownload) QualitySettings.downloadKbps else QualitySettings.streamKbps
+            val stream = streamClient.resolveYouTubeAudio(persisted.navidromeConfig.pipedInstanceUrl, vid, capKbps)
             if (stream != null) {
                 return track.copy(
                     uri = stream.url,
@@ -354,7 +389,7 @@ class SonoraRepository(private val context: Context) {
     }
 
     suspend fun downloadTrackOffline(track: Track): Result<String> {
-        val resolved = resolvePlayableTrack(track)
+        val resolved = resolvePlayableTrack(track, forDownload = true)
         val res = downloadManager.downloadTrack(resolved)
         res.onSuccess { path ->
             val extraCache = if (persisted.cachedStreamTracks.none { it.id == resolved.id } &&

@@ -525,12 +525,12 @@ class YouTubeMusicClient {
     }
 
     /** Resolve the best playable audio-only stream (verified HTTP 200/206) for a YouTube video id. */
-    suspend fun resolveAudio(videoId: String, customBase: String = ""): YtAudioStream? = withContext(Dispatchers.IO) {
+    suspend fun resolveAudio(videoId: String, customBase: String = "", maxKbps: Int = 0): YtAudioStream? = withContext(Dispatchers.IO) {
         if (videoId.isBlank()) return@withContext null
 
         // 1) Sonora InnerTube multi-client (VISIONOS first, then ANDROID_VR / IOS) with live HTTP 200 check
         val diag = mutableListOf<String>()
-        SonoraTubeClient.resolveAudio(videoId, ::verifyStreamPlayable, diag)?.let {
+        SonoraTubeClient.resolveAudio(videoId, ::verifyStreamPlayable, diag, maxKbps)?.let {
             lastDiagnostics = diag.joinToString(" | ")
             return@withContext it
         }

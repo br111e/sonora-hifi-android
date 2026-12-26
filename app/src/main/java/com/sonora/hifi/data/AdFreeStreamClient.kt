@@ -77,8 +77,8 @@ class AdFreeStreamClient {
         }
 
     /** Resolve detail stream tertinggi (bitrate + codec asli) untuk video YouTube. */
-    suspend fun resolveYouTubeAudio(pipedBaseUrl: String, videoId: String): YtAudioStream? =
-        ytClient.resolveAudio(videoId, pipedBaseUrl)
+    suspend fun resolveYouTubeAudio(pipedBaseUrl: String, videoId: String, maxKbps: Int = 0): YtAudioStream? =
+        ytClient.resolveAudio(videoId, pipedBaseUrl, maxKbps)
 
     suspend fun resolvePipedStreamUri(pipedBaseUrl: String, videoId: String): String? =
         ytClient.resolveAudio(videoId, pipedBaseUrl)?.url

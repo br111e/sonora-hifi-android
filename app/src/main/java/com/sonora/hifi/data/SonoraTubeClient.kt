@@ -120,7 +120,8 @@ object SonoraTubeClient {
     suspend fun resolveAudio(
         videoId: String,
         verifier: (String, String) -> Boolean,
-        diag: MutableList<String>? = null
+        diag: MutableList<String>? = null,
+        maxKbps: Int = 0
     ): YtAudioStream? = withContext(Dispatchers.IO) {
         if (videoId.isBlank()) return@withContext null
         ensureLocale()
@@ -133,13 +134,15 @@ object SonoraTubeClient {
             val status = pr.playabilityStatus?.status
             val formats = pr.streamingData?.adaptiveFormats ?: emptyList()
             var tried = 0
-            val candidates = formats
+            val allCandidates = formats
                 .filter { it.isAudio && !it.url.isNullOrEmpty() }
                 .sortedWith(
                     compareByDescending<com.metrolist.innertube.models.response.PlayerResponse.StreamingData.Format> {
                         it.mimeType.startsWith("audio/mp4")
                     }.thenByDescending { it.bitrate }
                 )
+            val capped = if (maxKbps > 0) allCandidates.filter { it.bitrate / 1000 <= maxKbps } else allCandidates
+            val candidates = capped.ifEmpty { allCandidates }
             for (audio in candidates) {
                 if (tried >= 2) break
                 val url = audio.url ?: continue

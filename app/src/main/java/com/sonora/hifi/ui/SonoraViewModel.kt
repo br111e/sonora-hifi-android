@@ -46,6 +46,34 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
     val searchResults: StateFlow<List<Track>> = repo.searchResults
     val playlists: StateFlow<List<Playlist>> = repo.playlists
     val playlistTracks: StateFlow<Map<String, List<Track>>> = repo.playlistTracks
+    val downloadQuality: StateFlow<String> = repo.downloadQuality
+    val streamQuality: StateFlow<String> = repo.streamQuality
+    val downloadWifiOnly: StateFlow<Boolean> = repo.downloadWifiOnly
+
+    fun setDownloadQuality(label: String) { repo.setDownloadQuality(label) }
+    fun setStreamQuality(label: String) { repo.setStreamQuality(label) }
+    fun setDownloadWifiOnly(enabled: Boolean) { repo.setDownloadWifiOnly(enabled) }
+
+    private fun isOnWifi(): Boolean {
+        return try {
+            val cm = getApplication<Application>().getSystemService(android.content.Context.CONNECTIVITY_SERVICE)
+                    as? android.net.ConnectivityManager ?: return false
+            val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) ||
+                caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET)
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun downloadNetworkBlocked(): Boolean {
+        if (!repo.downloadWifiOnly.value) return false
+        if (isOnWifi()) return false
+        showToast("Download hanya lewat Wi-Fi — sambungkan ke Wi-Fi atau ubah di Pengaturan")
+        return true
+    }
+
+    private var consecutiveErrors = 0
 
     private val lyricsClient = com.sonora.hifi.data.LyricsClient()
     private var lyricsJob: kotlinx.coroutines.Job? = null
@@ -133,11 +161,26 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             AudioSessionBridge.playerError.collect { err ->
                 if (!err.isNullOrBlank()) {
-                    showToast(err)
                     AudioSessionBridge.reportError(null)
+                    showToast(err)
+                    autoSkipAfterFailure()
                 }
             }
         }
+    }
+
+    /** Stream mati / lagu gagal diputar -> otomatis lanjut ke lagu berikutnya. */
+    private fun autoSkipAfterFailure() {
+        val q = activeQueue.ifEmpty { tracks.value }
+        if (q.isEmpty()) return
+        if (consecutiveErrors >= 6) {
+            showToast("Beberapa lagu gagal diputar — auto-lanjut dihentikan")
+            return
+        }
+        val curIdx = q.indexOfFirst { it.id == _currentTrack.value?.id }
+        if (curIdx == q.lastIndex) return
+        consecutiveErrors++
+        skipNext()
     }
 
     private fun loadInitialAdFreeStreams() {
@@ -181,6 +224,7 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
                 mc.addListener(object : Player.Listener {
                     override fun onIsPlayingChanged(isPlaying: Boolean) {
                         _isPlaying.value = isPlaying
+                        if (isPlaying) consecutiveErrors = 0
                     }
 
                     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -271,6 +315,7 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
             if (resolvedSelected.uri.startsWith("piped://") && resolvedSelected.localOfflinePath == null) {
                 val d = YouTubeMusicClient.lastDiagnostics
                 showToast("Stream YouTube diblokir (HTTP 403). " + (if (d.isNotBlank()) "[$d]" else "Coba matikan VPN atau putar lagu Audius / Lokal."))
+                autoSkipAfterFailure()
                 return@launch
             }
 
@@ -419,6 +464,7 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun downloadOffline(track: Track) {
+        if (downloadNetworkBlocked()) return
         viewModelScope.launch {
             showToast("Mengunduh \"${track.title}\" untuk offline...")
             val res = repo.downloadTrackOffline(track)
@@ -434,6 +480,7 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun downloadAllOffline(tracks: List<Track>) {
+        if (downloadNetworkBlocked()) return
         val targets = tracks.filter { !it.isOfflineAvailable }
         if (targets.isEmpty()) {
             showToast("Semua lagu sudah tersedia offline")

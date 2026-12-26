@@ -95,6 +95,9 @@ fun SonoraAppRoot(vm: SonoraViewModel = viewModel()) {
     val playlists by vm.playlists.collectAsState()
     val playlistTracks by vm.playlistTracks.collectAsState()
     val lyrics by vm.lyrics.collectAsState()
+    val downloadQuality by vm.downloadQuality.collectAsState()
+    val streamQuality by vm.streamQuality.collectAsState()
+    val downloadWifiOnly by vm.downloadWifiOnly.collectAsState()
     val likedIds by vm.likedIds.collectAsState()
     val eqState by vm.eqState.collectAsState()
     val navidromeConfig by vm.navidromeConfig.collectAsState()
@@ -306,7 +309,14 @@ fun SonoraAppRoot(vm: SonoraViewModel = viewModel()) {
                             onPlayTrack = { track, q -> vm.playTrack(track, q) },
                             onToggleLike = { vm.toggleLike(it) },
                             onDownloadOffline = { vm.downloadOffline(it) },
-                            onRemoveOffline = { vm.removeOffline(it) }
+                            onRemoveOffline = { vm.removeOffline(it) },
+                            playlistTracks = playlistTracks,
+                            downloadQuality = downloadQuality,
+                            streamQuality = streamQuality,
+                            downloadWifiOnly = downloadWifiOnly,
+                            onSetDownloadQuality = { vm.setDownloadQuality(it) },
+                            onSetStreamQuality = { vm.setStreamQuality(it) },
+                            onSetDownloadWifiOnly = { vm.setDownloadWifiOnly(it) }
                         )
 
                         MainTab.EQUALIZER -> EqualizerScreen(
