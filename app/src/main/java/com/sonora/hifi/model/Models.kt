@@ -1,0 +1,125 @@
+package com.sonora.hifi.model
+
+import kotlinx.serialization.Serializable
+
+@Serializable
+enum class TrackSourceType {
+    DEMO_HIRES,
+    LOCAL,
+    NAVIDROME,
+    CUSTOM_STREAM
+}
+
+@Serializable
+data class Track(
+    val id: String,
+    val title: String,
+    val artist: String,
+    val album: String,
+    val genre: String,
+    val durationMs: Long,
+    val sourceType: TrackSourceType,
+    val uri: String,
+    val streamUrl: String? = null,
+    val localOfflinePath: String? = null,
+    val coverUri: String? = null,
+    val bitDepth: Int = 24,
+    val sampleRateHz: Int = 48000,
+    val codec: String = "WAV",
+    val bitrateKbps: Int = 2304,
+    val accentHex: Long = 0xFFE85D2AL,
+    val secondaryHex: Long = 0xFF2B2D38L,
+    val lyrics: List<String> = emptyList()
+) {
+    val isOfflineAvailable: Boolean
+        get() = sourceType == TrackSourceType.DEMO_HIRES ||
+            sourceType == TrackSourceType.LOCAL ||
+            !localOfflinePath.isNullOrBlank()
+
+    val isHiRes: Boolean
+        get() = bitDepth >= 24 || sampleRateHz >= 48000 || codec.uppercase() in setOf("FLAC", "ALAC", "WAV", "AIFF", "DSD")
+
+    val technicalSpecLabel: String
+        get() {
+            val khz = if (sampleRateHz % 1000 == 0) {
+                "${sampleRateHz / 1000} kHz"
+            } else {
+                String.format("%.1f kHz", sampleRateHz / 1000.0)
+            }
+            return "$bitDepth-BIT / $khz • $codec"
+        }
+}
+
+@Serializable
+data class Playlist(
+    val id: String,
+    val name: String,
+    val description: String,
+    val trackIds: List<String> = emptyList(),
+    val isSystem: Boolean = false
+)
+
+enum class OutputDeviceCategory {
+    AIRPODS,
+    APPLE_EARPODS,
+    CAR_HEAD_UNIT,
+    ANDROID_AUTO,
+    BLUETOOTH_HEADSET,
+    WIRED_DAC,
+    SPEAKER
+}
+
+data class AudioDeviceStatus(
+    val deviceName: String = "Speaker Perangkat",
+    val category: OutputDeviceCategory = OutputDeviceCategory.SPEAKER,
+    val isAppleHardware: Boolean = false,
+    val isCarAudio: Boolean = false,
+    val isHiResCapable: Boolean = false,
+    val maxSampleRateHz: Int = 48000,
+    val encodingLabel: String = "PCM 16/24-bit",
+    val detectionMethod: String = "AudioManager Route",
+    val batteryLeft: Int? = null,
+    val batteryRight: Int? = null,
+    val batteryCase: Int? = null,
+    val bluetoothCodecHint: String? = null
+)
+
+@Serializable
+data class EqState(
+    val enabled: Boolean = true,
+    val autoSwitchOnDevice: Boolean = true,
+    val presetName: String = "Studio Flat",
+    val preAmpDb: Float = 0f,
+    val bandGainsDb: List<Float> = List(10) { 0f }
+)
+
+@Serializable
+data class NavidromeConfig(
+    val serverUrl: String = "",
+    val username: String = "",
+    val password: String = "",
+    val preferRawHiRes: Boolean = true
+)
+
+@Serializable
+data class PersistedStore(
+    val playlists: List<Playlist> = emptyList(),
+    val likedTrackIds: List<String> = emptyList(),
+    val customTracks: List<Track> = emptyList(),
+    val offlinePaths: Map<String, String> = emptyMap(),
+    val eqState: EqState = EqState(),
+    val navidromeConfig: NavidromeConfig = NavidromeConfig()
+)
+
+object EqPresets {
+    val BAND_FREQUENCIES = listOf("31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k")
+
+    val PRESETS: Map<String, List<Float>> = linkedMapOf(
+        "Studio Flat" to listOf(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f),
+        "AirPods Tuning" to listOf(2.5f, 3.0f, 1.5f, -0.5f, 0f, 1.5f, 2.5f, 2.0f, 1.0f, 1.5f),
+        "Car Audio" to listOf(4.0f, 3.5f, 1.5f, -1.5f, 0.5f, 2.0f, 2.5f, 1.5f, 0.5f, 0f),
+        "Warm Vinyl" to listOf(2.0f, 2.5f, 2.0f, 1.0f, 0f, -0.5f, -1.0f, -1.5f, -2.0f, -2.5f),
+        "Vocal & Akustik" to listOf(-1.5f, -1.0f, 0f, 1.5f, 3.0f, 3.5f, 2.5f, 1.5f, 0.5f, 0f),
+        "Bass Precision" to listOf(5.5f, 4.5f, 2.5f, 0.5f, -0.5f, 0f, 1.0f, 1.5f, 1.0f, 0.5f)
+    )
+}

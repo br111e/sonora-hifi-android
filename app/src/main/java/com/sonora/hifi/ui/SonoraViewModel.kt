@@ -1,0 +1,401 @@
+package com.sonora.hifi.ui
+
+import android.app.Application
+import android.content.ComponentName
+import android.net.Uri
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.MoreExecutors
+import com.sonora.hifi.SonoraApplication
+import com.sonora.hifi.audio.AppleAndCarDetector
+import com.sonora.hifi.audio.AudioSessionBridge
+import com.sonora.hifi.audio.LiveDecoderFormat
+import com.sonora.hifi.audio.SonoraPlaybackService
+import com.sonora.hifi.model.AudioDeviceStatus
+import com.sonora.hifi.model.EqPresets
+import com.sonora.hifi.model.EqState
+import com.sonora.hifi.model.NavidromeConfig
+import com.sonora.hifi.model.OutputDeviceCategory
+import com.sonora.hifi.model.Playlist
+import com.sonora.hifi.model.Track
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+enum class LibraryFilter {
+    ALL, OFFLINE, LOCAL, STREAMING, LIKED
+}
+
+class SonoraViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val repo = (application as SonoraApplication).repository
+    private val detector = AppleAndCarDetector(application)
+
+    val tracks: StateFlow<List<Track>> = repo.tracks
+    val playlists: StateFlow<List<Playlist>> = repo.playlists
+    val likedIds: StateFlow<Set<String>> = repo.likedIds
+    val eqState: StateFlow<EqState> = repo.eqState
+    val navidromeConfig: StateFlow<NavidromeConfig> = repo.navidromeConfig
+    val downloadProgress: StateFlow<Map<String, Float>> = repo.downloadManager.downloadProgress
+    val deviceStatus: StateFlow<AudioDeviceStatus> = detector.deviceStatus
+    val liveFormat: StateFlow<LiveDecoderFormat> = AudioSessionBridge.liveFormat
+
+    private val _currentTrack = MutableStateFlow<Track?>(null)
+    val currentTrack: StateFlow<Track?> = _currentTrack.asStateFlow()
+
+    private val _isPlaying = MutableStateFlow(false)
+    val isPlaying: StateFlow<Boolean> = _isPlaying.asStateFlow()
+
+    private val _positionMs = MutableStateFlow(0L)
+    val positionMs: StateFlow<Long> = _positionMs.asStateFlow()
+
+    private val _durationMs = MutableStateFlow(0L)
+    val durationMs: StateFlow<Long> = _durationMs.asStateFlow()
+
+    private val _shuffleEnabled = MutableStateFlow(false)
+    val shuffleEnabled: StateFlow<Boolean> = _shuffleEnabled.asStateFlow()
+
+    private val _repeatMode = MutableStateFlow(Player.REPEAT_MODE_ALL)
+    val repeatMode: StateFlow<Int> = _repeatMode.asStateFlow()
+
+    private val _offlineOnlyMode = MutableStateFlow(false)
+    val offlineOnlyMode: StateFlow<Boolean> = _offlineOnlyMode.asStateFlow()
+
+    private val _carModeOverride = MutableStateFlow<Boolean?>(null)
+    val carModeOverride: StateFlow<Boolean?> = _carModeOverride.asStateFlow()
+
+    private val _statusToast = MutableStateFlow<String?>(null)
+    val statusToast: StateFlow<String?> = _statusToast.asStateFlow()
+
+    private val _navidromeSyncBusy = MutableStateFlow(false)
+    val navidromeSyncBusy: StateFlow<Boolean> = _navidromeSyncBusy.asStateFlow()
+
+    private val _navidromeStatusMsg = MutableStateFlow<String?>(null)
+    val navidromeStatusMsg: StateFlow<String?> = _navidromeStatusMsg.asStateFlow()
+
+    private val _spectrumBars = MutableStateFlow(List(24) { 0.12f })
+    val spectrumBars: StateFlow<List<Float>> = _spectrumBars.asStateFlow()
+
+    private var controllerFuture: ListenableFuture<MediaController>? = null
+    private var controller: MediaController? = null
+    private var lastAutoPresetCategory: OutputDeviceCategory? = null
+
+    init {
+        detector.start()
+        _currentTrack.value = tracks.value.firstOrNull()
+        connectMediaController()
+        startProgressAndSpectrumLoop()
+        observeAutoEqSwitch()
+    }
+
+    private fun connectMediaController() {
+        val app = getApplication<Application>()
+        val token = SessionToken(app, ComponentName(app, SonoraPlaybackService::class.java))
+        val future = MediaController.Builder(app, token).buildAsync()
+        controllerFuture = future
+        future.addListener({
+            try {
+                val mc = future.get()
+                controller = mc
+                mc.repeatMode = _repeatMode.value
+                mc.shuffleModeEnabled = _shuffleEnabled.value
+                mc.addListener(object : Player.Listener {
+                    override fun onIsPlayingChanged(isPlaying: Boolean) {
+                        _isPlaying.value = isPlaying
+                    }
+
+                    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                        val id = mediaItem?.mediaId ?: return
+                        tracks.value.find { it.id == id }?.let { _currentTrack.value = it }
+                    }
+
+                    override fun onPlaybackStateChanged(playbackState: Int) {
+                        if (playbackState == Player.STATE_READY) {
+                            val d = mc.duration
+                            if (d > 0) _durationMs.value = d
+                        }
+                    }
+                })
+            } catch (_: Throwable) {
+            }
+        }, MoreExecutors.directExecutor())
+    }
+
+    private fun startProgressAndSpectrumLoop() {
+        viewModelScope.launch {
+            var phase = 0f
+            while (true) {
+                controller?.let { mc ->
+                    if (mc.duration > 0) _durationMs.value = mc.duration
+                    _positionMs.value = mc.currentPosition.coerceAtLeast(0L)
+                    _isPlaying.value = mc.isPlaying
+                }
+                if (_isPlaying.value) {
+                    phase += 0.28f
+                    val gains = eqState.value.bandGainsDb
+                    val bars = List(24) { i ->
+                        val bandIdx = (i * 10) / 24
+                        val eqBoost = ((gains.getOrElse(bandIdx) { 0f } + 12f) / 24f).coerceIn(0.2f, 1.3f)
+                        val wave = (kotlin.math.sin(phase + i * 0.55f) * 0.3f +
+                            kotlin.math.cos(phase * 1.4f - i * 0.3f) * 0.22f + 0.52f)
+                        (wave * eqBoost).coerceIn(0.08f, 0.98f)
+                    }
+                    _spectrumBars.value = bars
+                } else {
+                    _spectrumBars.value = List(24) { 0.08f }
+                }
+                delay(80L)
+            }
+        }
+    }
+
+    private fun observeAutoEqSwitch() {
+        viewModelScope.launch {
+            deviceStatus.collect { dev ->
+                if (!eqState.value.autoSwitchOnDevice) return@collect
+                if (dev.category == lastAutoPresetCategory) return@collect
+                lastAutoPresetCategory = dev.category
+
+                val targetPreset = when (dev.category) {
+                    OutputDeviceCategory.AIRPODS, OutputDeviceCategory.APPLE_EARPODS -> "AirPods Tuning"
+                    OutputDeviceCategory.CAR_HEAD_UNIT, OutputDeviceCategory.ANDROID_AUTO -> "Car Audio"
+                    else -> null
+                }
+                if (targetPreset != null) {
+                    selectEqPreset(targetPreset)
+                    showToast("Auto-EQ: $targetPreset aktif (${dev.deviceName})")
+                }
+            }
+        }
+    }
+
+    fun playTrack(track: Track, queueTracks: List<Track> = tracks.value) {
+        if (_offlineOnlyMode.value && !track.isOfflineAvailable) {
+            showToast("Mode Offline aktif: lagu ini belum diunduh.")
+            return
+        }
+        val filteredQueue = if (_offlineOnlyMode.value) {
+            queueTracks.filter { it.isOfflineAvailable }
+        } else {
+            queueTracks
+        }.ifEmpty { listOf(track) }
+
+        val startIdx = filteredQueue.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+        _currentTrack.value = track
+        _durationMs.value = track.durationMs
+
+        val mediaItems = filteredQueue.map { t ->
+            val playableUri = t.localOfflinePath?.let { "file://$it" } ?: t.uri
+            MediaItem.Builder()
+                .setMediaId(t.id)
+                .setUri(playableUri)
+                .setMediaMetadata(
+                    MediaMetadata.Builder()
+                        .setTitle(t.title)
+                        .setArtist(t.artist)
+                        .setAlbumTitle(t.album)
+                        .setArtworkUri(t.coverUri?.let { Uri.parse(it) })
+                        .build()
+                )
+                .build()
+        }
+
+        controller?.let { mc ->
+            mc.setMediaItems(mediaItems, startIdx, 0L)
+            mc.prepare()
+            mc.play()
+        }
+    }
+
+    fun togglePlayPause() {
+        val mc = controller ?: return
+        if (mc.mediaItemCount == 0) {
+            _currentTrack.value?.let { playTrack(it) }
+            return
+        }
+        if (mc.isPlaying) mc.pause() else mc.play()
+    }
+
+    fun seekTo(posMs: Long) {
+        controller?.seekTo(posMs)
+        _positionMs.value = posMs
+    }
+
+    fun skipNext() {
+        controller?.let { if (it.hasNextMediaItem()) it.seekToNextMediaItem() else it.seekTo(0, 0L) }
+    }
+
+    fun skipPrev() {
+        val mc = controller ?: return
+        if (mc.currentPosition > 3500L) {
+            mc.seekTo(0L)
+        } else if (mc.hasPreviousMediaItem()) {
+            mc.seekToPreviousMediaItem()
+        }
+    }
+
+    fun toggleShuffle() {
+        val next = !_shuffleEnabled.value
+        _shuffleEnabled.value = next
+        controller?.shuffleModeEnabled = next
+        showToast(if (next) "Acak aktif" else "Acak nonaktif")
+    }
+
+    fun cycleRepeat() {
+        val next = when (_repeatMode.value) {
+            Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+            Player.REPEAT_MODE_ONE -> Player.REPEAT_MODE_OFF
+            else -> Player.REPEAT_MODE_ALL
+        }
+        _repeatMode.value = next
+        controller?.repeatMode = next
+        val msg = when (next) {
+            Player.REPEAT_MODE_ONE -> "Ulangi satu lagu"
+            Player.REPEAT_MODE_ALL -> "Ulangi antrean"
+            else -> "Ulangi nonaktif"
+        }
+        showToast(msg)
+    }
+
+    fun toggleOfflineOnlyMode() {
+        val next = !_offlineOnlyMode.value
+        _offlineOnlyMode.value = next
+        showToast(if (next) "Mode Offline aktif (hanya lagu lokal & unduhan)" else "Mode Online + Offline aktif")
+    }
+
+    fun toggleCarModeManual() {
+        val currentEffective = _carModeOverride.value ?: deviceStatus.value.isCarAudio
+        _carModeOverride.value = !currentEffective
+    }
+
+    fun clearCarModeOverride() {
+        _carModeOverride.value = null
+    }
+
+    fun refreshHardwareDetection() {
+        detector.refreshStatus()
+        showToast("Status output audio diperbarui")
+    }
+
+    fun scanLocalFiles() {
+        viewModelScope.launch {
+            val count = repo.refreshLocalAudio()
+            showToast("Ditemukan $count file audio lokal di HP")
+        }
+    }
+
+    fun syncNavidrome(config: NavidromeConfig) {
+        viewModelScope.launch {
+            _navidromeSyncBusy.value = true
+            val res = repo.syncNavidrome(config)
+            _navidromeSyncBusy.value = false
+            _navidromeStatusMsg.value = res.message
+            showToast(res.message)
+        }
+    }
+
+    fun addCustomStream(title: String, artist: String, url: String, codec: String, sampleRateHz: Int, bitDepth: Int) {
+        val t = repo.addCustomStreamTrack(title, artist, url, codec, sampleRateHz, bitDepth)
+        showToast("Stream \"${t.title}\" ditambahkan")
+        playTrack(t)
+    }
+
+    fun downloadOffline(track: Track) {
+        viewModelScope.launch {
+            showToast("Mengunduh \"${track.title}\" untuk offline...")
+            val res = repo.downloadTrackOffline(track)
+            res.onSuccess {
+                showToast("Siap Offline: ${track.title}")
+            }.onFailure { err ->
+                showToast("Gagal unduh: ${err.localizedMessage ?: "Error jaringan"}")
+            }
+        }
+    }
+
+    fun removeOffline(track: Track) {
+        repo.removeOfflineTrack(track)
+        showToast("File offline dihapus")
+    }
+
+    fun toggleLike(trackId: String) {
+        repo.toggleLike(trackId)
+    }
+
+    fun createPlaylist(name: String, desc: String, trackId: String? = null) {
+        repo.createPlaylist(name, desc, trackId)
+        showToast("Playlist \"$name\" dibuat")
+    }
+
+    fun addToPlaylist(playlistId: String, trackId: String) {
+        repo.addTrackToPlaylist(playlistId, trackId)
+        showToast("Ditambahkan ke playlist")
+    }
+
+    // Equalizer Controls
+    fun setEqEnabled(enabled: Boolean) {
+        val updated = eqState.value.copy(enabled = enabled)
+        applyAndSaveEq(updated)
+    }
+
+    fun setAutoSwitchEq(enabled: Boolean) {
+        val updated = eqState.value.copy(autoSwitchOnDevice = enabled)
+        applyAndSaveEq(updated)
+    }
+
+    fun selectEqPreset(presetName: String) {
+        val bands = EqPresets.PRESETS[presetName] ?: return
+        val updated = eqState.value.copy(
+            enabled = true,
+            presetName = presetName,
+            bandGainsDb = bands
+        )
+        applyAndSaveEq(updated)
+    }
+
+    fun updateEqBand(index: Int, gainDb: Float) {
+        val mutable = eqState.value.bandGainsDb.toMutableList()
+        if (index in mutable.indices) {
+            mutable[index] = gainDb.coerceIn(-12f, 12f)
+        }
+        val updated = eqState.value.copy(
+            enabled = true,
+            presetName = "Custom",
+            bandGainsDb = mutable
+        )
+        applyAndSaveEq(updated)
+    }
+
+    fun updatePreAmp(preAmpDb: Float) {
+        val updated = eqState.value.copy(preAmpDb = preAmpDb.coerceIn(-6f, 6f))
+        applyAndSaveEq(updated)
+    }
+
+    private fun applyAndSaveEq(newState: EqState) {
+        repo.updateEqState(newState)
+        AudioSessionBridge.dsp.applyEqState(newState)
+    }
+
+    fun showToast(msg: String) {
+        _statusToast.value = msg
+        viewModelScope.launch {
+            delay(2600L)
+            if (_statusToast.value == msg) _statusToast.value = null
+        }
+    }
+
+    override fun onCleared() {
+        detector.release()
+        controllerFuture?.let { MediaController.releaseFuture(it) }
+        super.onCleared()
+    }
+}
