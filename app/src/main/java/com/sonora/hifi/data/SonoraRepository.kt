@@ -164,10 +164,8 @@ class SonoraRepository(private val context: Context) {
             )
             saveStore()
         }
-        if (bundle.featuredPlaylists.isNotEmpty()) {
-            remotePlaylists = bundle.featuredPlaylists
-            rebuildPlaylists()
-        }
+        // Playlist trending Audius tidak lagi diimpor ke daftar playlist user.
+        remotePlaylists = emptyList()
         rebuildTrackList()
         return bundle.trendingTracks.size
     }

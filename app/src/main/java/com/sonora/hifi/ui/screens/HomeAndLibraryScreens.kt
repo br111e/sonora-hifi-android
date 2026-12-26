@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -665,6 +666,40 @@ fun LibraryScreen(
                         )
                     }
                 }
+            }
+        }
+
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(SonoraColors.SurfaceDark)
+                    .clickable { showSettings = true }
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Rounded.Settings, contentDescription = null, tint = SonoraColors.SignalCoral)
+                Spacer(modifier = Modifier.size(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Pengaturan Audio",
+                        color = SonoraColors.Alabaster,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    val dq = if (downloadQuality == "max") "Maks" else "${downloadQuality}k"
+                    val sq = when (streamQuality) {
+                        "auto" -> "Auto"
+                        "max" -> "Maks"
+                        else -> "${streamQuality}k"
+                    }
+                    Text(
+                        text = "Download $dq • Stream $sq • ${if (downloadWifiOnly) "Wi-Fi only" else "Wi-Fi + Data"}",
+                        fontSize = 11.sp,
+                        color = SonoraColors.StoneMuted
+                    )
+                }
+                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = SonoraColors.StoneMuted)
             }
         }
 
