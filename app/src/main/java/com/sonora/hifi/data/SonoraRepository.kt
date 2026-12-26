@@ -374,6 +374,21 @@ class SonoraRepository(private val context: Context) {
         saveStore()
     }
 
+    private val _lyricOffset = MutableStateFlow(0L)
+    val lyricOffset: StateFlow<Long> = _lyricOffset.asStateFlow()
+
+    fun loadLyricOffset(trackId: String) {
+        _lyricOffset.value = persisted.lyricOffsets[trackId] ?: 0L
+    }
+
+    fun setLyricOffset(trackId: String, offsetMs: Long) {
+        val m = persisted.lyricOffsets.toMutableMap()
+        if (offsetMs == 0L) m.remove(trackId) else m[trackId] = offsetMs
+        persisted = persisted.copy(lyricOffsets = m)
+        _lyricOffset.value = offsetMs
+        saveStore()
+    }
+
     val lastTrack: Track? get() = persisted.lastTrack
 
     fun setLastTrack(track: Track) {

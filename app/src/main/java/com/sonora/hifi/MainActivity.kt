@@ -106,6 +106,7 @@ fun SonoraAppRoot(vm: SonoraViewModel = viewModel()) {
     val playlists by vm.playlists.collectAsState()
     val playlistTracks by vm.playlistTracks.collectAsState()
     val lyrics by vm.lyrics.collectAsState()
+    val lyricOffset by vm.lyricOffset.collectAsState()
     val downloadQuality by vm.downloadQuality.collectAsState()
     val streamQuality by vm.streamQuality.collectAsState()
     val downloadWifiOnly by vm.downloadWifiOnly.collectAsState()
@@ -418,6 +419,8 @@ fun SonoraAppRoot(vm: SonoraViewModel = viewModel()) {
                         currentTab = MainTab.EQUALIZER
                     },
                     lyrics = lyrics,
+                    lyricOffsetMs = lyricOffset,
+                    onNudgeLyricOffset = { vm.nudgeLyricOffset(it) },
                     playlists = playlists,
                     onAddToPlaylist = { plId -> vm.addToPlaylist(plId, active.id) }
                 )

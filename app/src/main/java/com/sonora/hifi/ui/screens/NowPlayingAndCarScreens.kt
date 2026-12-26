@@ -11,6 +11,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -111,6 +112,8 @@ fun NowPlayingScreen(
     onDownloadOffline: () -> Unit,
     onOpenEqualizer: () -> Unit,
     lyrics: List<LyricLine> = track.lyrics.map { LyricLine(-1L, it) },
+    lyricOffsetMs: Long = 0L,
+    onNudgeLyricOffset: (Long) -> Unit = {},
     playlists: List<Playlist> = emptyList(),
     onAddToPlaylist: (String) -> Unit = {}
 ) {
@@ -495,13 +498,35 @@ fun NowPlayingScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(
-                text = "LIRIK",
-                fontFamily = FontFamily.Monospace,
-                fontSize = 9.5.sp,
-                letterSpacing = 1.sp,
-                color = SonoraColors.StoneMuted
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "LIRIK",
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.5.sp,
+                    letterSpacing = 1.sp,
+                    color = SonoraColors.StoneMuted
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (lyricOffsetMs != 0L) {
+                        Text(
+                            text = String.format("%+.1fs", lyricOffsetMs / 1000f),
+                            fontSize = 9.5.sp,
+                            fontFamily = FontFamily.Monospace,
+                            color = SonoraColors.HiResGold
+                        )
+                    }
+                    TextButton(onClick = { onNudgeLyricOffset(-500L) }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                        Text("−0.5s", fontSize = 10.5.sp, color = SonoraColors.StoneMuted)
+                    }
+                    TextButton(onClick = { onNudgeLyricOffset(500L) }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                        Text("+0.5s", fontSize = 10.5.sp, color = SonoraColors.StoneMuted)
+                    }
+                }
+            }
             val shownLyrics = if (lyrics.isNotEmpty()) lyrics else track.lyrics.map { LyricLine(-1L, it) }
             if (shownLyrics.isEmpty()) {
                 Text(
@@ -511,8 +536,9 @@ fun NowPlayingScreen(
                 )
             } else {
                 val synced = shownLyrics.any { it.timeMs >= 0L }
+                val effPos = (positionMs - lyricOffsetMs).coerceAtLeast(0L)
                 val activeIndex = if (synced) {
-                    shownLyrics.indexOfLast { it.timeMs <= positionMs }.coerceAtLeast(0)
+                    shownLyrics.indexOfLast { it.timeMs <= effPos }.coerceAtLeast(0)
                 } else 0
                 val lyricState = rememberLazyListState()
                 LaunchedEffect(activeIndex, synced) {

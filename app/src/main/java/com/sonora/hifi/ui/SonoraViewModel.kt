@@ -80,9 +80,17 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _lyrics = MutableStateFlow<List<com.sonora.hifi.model.LyricLine>>(emptyList())
     val lyrics: StateFlow<List<com.sonora.hifi.model.LyricLine>> = _lyrics.asStateFlow()
+    val lyricOffset: StateFlow<Long> = repo.lyricOffset
+
+    fun nudgeLyricOffset(deltaMs: Long) {
+        val id = _currentTrack.value?.id ?: return
+        val next = (repo.lyricOffset.value + deltaMs).coerceIn(-15000L, 15000L)
+        repo.setLyricOffset(id, next)
+    }
 
     private fun refreshLyrics(track: Track) {
         lyricsJob?.cancel()
+        repo.loadLyricOffset(track.id)
         if (track.lyrics.isNotEmpty()) {
             _lyrics.value = track.lyrics.map { com.sonora.hifi.model.LyricLine(-1L, it) }
             return
