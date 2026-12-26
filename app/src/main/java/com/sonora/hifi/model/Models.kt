@@ -93,7 +93,7 @@ data class AudioDeviceStatus(
 data class EqState(
     val enabled: Boolean = true,
     val autoSwitchOnDevice: Boolean = true,
-    val presetName: String = "Dolby Atmos",
+    val presetName: String = "Wide Stage",
     val preAmpDb: Float = 0f,
     val bandGainsDb: List<Float> = listOf(4.5f, 3.5f, 1.5f, 0f, -1f, 0.5f, 2f, 3f, 2.5f, 1.5f)
 )
@@ -125,7 +125,7 @@ object EqPresets {
     val BAND_FREQUENCIES = listOf("31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k")
 
     val PRESETS: Map<String, List<Float>> = linkedMapOf(
-        "Dolby Atmos" to listOf(4.5f, 3.5f, 1.5f, 0f, -1f, 0.5f, 2f, 3f, 2.5f, 1.5f),
+        "Wide Stage" to listOf(4.5f, 3.5f, 1.5f, 0f, -1f, 0.5f, 2f, 3f, 2.5f, 1.5f),
         "Studio Flat" to listOf(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f),
         "AirPods Tuning" to listOf(2.5f, 3.0f, 1.5f, -0.5f, 0f, 1.5f, 2.5f, 2.0f, 1.0f, 1.5f),
         "Car Audio" to listOf(4.0f, 3.5f, 1.5f, -1.5f, 0.5f, 2.0f, 2.5f, 1.5f, 0.5f, 0f),

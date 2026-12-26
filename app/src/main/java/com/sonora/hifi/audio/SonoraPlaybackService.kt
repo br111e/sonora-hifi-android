@@ -146,6 +146,8 @@ class SonoraPlaybackService : MediaLibraryService() {
         val audioAttributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+            // Izinkan Dolby Atmos / Spatial Audio sistem memproses output kita.
+            .setSpatializationBehavior(C.SPATIALIZATION_BEHAVIOR_AUTO)
             .build()
 
         player = ExoPlayer.Builder(this, renderersFactory)

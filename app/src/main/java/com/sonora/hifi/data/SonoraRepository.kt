@@ -80,10 +80,10 @@ class SonoraRepository(private val context: Context) {
     val downloadWifiOnly: StateFlow<Boolean> = _downloadWifiOnly.asStateFlow()
 
     init {
-        // Migrasi eq lama (Studio Flat) ke preset Dolby Atmos
-        if (persisted.eqState.presetName == "Studio Flat") {
-            val dolby = com.sonora.hifi.model.EqPresets.PRESETS["Dolby Atmos"] ?: emptyList()
-            val migrated = persisted.eqState.copy(presetName = "Dolby Atmos", bandGainsDb = dolby)
+        // Migrasi nama preset lama (v1.0.13 sempat menamai "Dolby Atmos") -> "Wide Stage"
+        if (persisted.eqState.presetName == "Dolby Atmos") {
+            val wide = com.sonora.hifi.model.EqPresets.PRESETS["Wide Stage"] ?: emptyList()
+            val migrated = persisted.eqState.copy(presetName = "Wide Stage", bandGainsDb = wide)
             persisted = persisted.copy(eqState = migrated)
             _eqState.value = migrated
             saveStore()

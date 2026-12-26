@@ -43,7 +43,7 @@ class AudioEngineDsp {
     private fun initVirtualizer(sessionId: Int) {
         try {
             val v = Virtualizer(0, sessionId)
-            v.enabled = lastEqState.enabled && lastEqState.presetName == "Dolby Atmos"
+            v.enabled = lastEqState.enabled && lastEqState.presetName == "Wide Stage"
             virtualizer = v
         } catch (e: Throwable) {
             Log.w("AudioEngineDsp", "Virtualizer init failed: ${e.message}")
@@ -111,7 +111,7 @@ class AudioEngineDsp {
                     dp.setPreEqAllChannelsTo(eq)
                     virtualizer?.let { v ->
                         try {
-                            v.enabled = eqState.enabled && eqState.presetName == "Dolby Atmos"
+                            v.enabled = eqState.enabled && eqState.presetName == "Wide Stage"
                         } catch (_: Throwable) {}
                     }
                     return

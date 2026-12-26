@@ -37,6 +37,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalContext
+import com.sonora.hifi.audio.DolbyAtmos
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -77,6 +79,9 @@ fun EqualizerScreen(
     onUpdateBand: (Int, Float) -> Unit,
     onUpdatePreAmp: (Float) -> Unit
 ) {
+    val ctx = LocalContext.current
+    val dolbyStatus = remember { DolbyAtmos.status(ctx) }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -110,6 +115,54 @@ fun EqualizerScreen(
                         checkedTrackColor = SonoraColors.SignalCoral
                     )
                 )
+            }
+        }
+
+        // Dolby Atmos (efek sistem HP) card
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(SonoraColors.SurfaceDark)
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Dolby Atmos (Sistem HP)",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = SonoraColors.Alabaster
+                        )
+                        Text(
+                            text = dolbyStatus.label,
+                            fontSize = 11.sp,
+                            color = if (dolbyStatus.enabled) SonoraColors.SignalCoral else SonoraColors.StoneMuted
+                        )
+                    }
+                }
+                Text(
+                    text = "Dolby Atmos diatur oleh HP (bukan di dalam app). Sonora sudah dikonfigurasi supaya output-nya diproses Dolby/Spatial saat efek itu aktif — cukup nyalakan di pengaturan suara HP. Kalau Dolby aktif, matikan EQ 10-band app ini biar gak dobel.",
+                    fontSize = 11.sp,
+                    color = SonoraColors.StoneMuted,
+                    lineHeight = 16.sp
+                )
+                Button(
+                    onClick = { DolbyAtmos.openSoundSettings(ctx) },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = SonoraColors.SignalCoral,
+                        contentColor = Color.Black
+                    ),
+                    shape = RoundedCornerShape(8.dp)
+                ) {
+                    Text("Buka Pengaturan Suara HP", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                }
             }
         }
 
