@@ -1,6 +1,8 @@
 package com.sonora.hifi.ui.screens
 
+import android.content.Intent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,27 +27,23 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PlaylistAdd
+import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
-import androidx.compose.material.icons.rounded.Speaker
-import android.content.Intent
-import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.PlaylistAdd
-import androidx.compose.material.icons.rounded.QueueMusic
-import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
@@ -60,18 +58,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.Player
 import com.sonora.hifi.audio.LiveDecoderFormat
 import com.sonora.hifi.model.AudioDeviceStatus
 import com.sonora.hifi.model.EqState
-import com.sonora.hifi.model.OutputDeviceCategory
 import com.sonora.hifi.model.Playlist
 import com.sonora.hifi.model.Track
 import com.sonora.hifi.model.TrackSourceType
@@ -113,7 +109,6 @@ fun NowPlayingScreen(
     val ctx = LocalContext.current
     val safeDur = durationMs.coerceAtLeast(1L)
     val progress = (positionMs.toFloat() / safeDur.toFloat()).coerceIn(0f, 1f)
-    val topBg = lerp(Color(track.accentHex), SonoraColors.Obsidian, 0.52f)
 
     Column(
         modifier = Modifier
@@ -121,8 +116,8 @@ fun NowPlayingScreen(
             .background(
                 Brush.verticalGradient(
                     colorStops = arrayOf(
-                        0.0f to topBg,
-                        0.65f to SonoraColors.Obsidian,
+                        0.0f to Color.White.copy(alpha = 0.085f),
+                        0.38f to SonoraColors.Obsidian,
                         1.0f to SonoraColors.Obsidian
                     )
                 )
@@ -132,29 +127,34 @@ fun NowPlayingScreen(
             .padding(horizontal = 22.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
-        // Spotify-Style Top Bar
+        // Architectural Top Bar + Actions Menu
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onClose) {
-                Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Tutup", tint = Color.White, modifier = Modifier.size(30.dp))
+                Icon(
+                    Icons.Rounded.KeyboardArrowDown,
+                    contentDescription = "Tutup",
+                    tint = SonoraColors.Alabaster,
+                    modifier = Modifier.size(28.dp)
+                )
             }
 
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
                 Text(
-                    text = if (track.isOfflineAvailable) "MEMUTAR OFFLINE" else "STREAMING BEBAS IKLAN",
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White.copy(alpha = 0.72f),
-                    letterSpacing = 1.sp
+                    text = if (track.isOfflineAvailable) "OFFLINE MASTER" else "STREAMING BEBAS IKLAN",
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.5.sp,
+                    color = SonoraColors.StoneMuted,
+                    letterSpacing = 1.1.sp
                 )
                 Text(
                     text = track.album,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = SonoraColors.Alabaster,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -162,16 +162,25 @@ fun NowPlayingScreen(
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onOpenEqualizer) {
-                    Icon(Icons.Rounded.GraphicEq, contentDescription = "Equalizer", tint = SonoraColors.SignalCoral)
+                    Icon(
+                        Icons.Rounded.GraphicEq,
+                        contentDescription = "Equalizer",
+                        tint = SonoraColors.Alabaster,
+                        modifier = Modifier.size(22.dp)
+                    )
                 }
                 Box {
                     IconButton(onClick = { menuOpen = true }) {
-                        Icon(Icons.Rounded.MoreVert, contentDescription = "Menu", tint = Color.White)
+                        Icon(Icons.Rounded.MoreVert, contentDescription = "Menu", tint = SonoraColors.Alabaster)
                     }
-                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenu(
+                        expanded = menuOpen,
+                        onDismissRequest = { menuOpen = false },
+                        containerColor = SonoraColors.SurfaceElevated
+                    ) {
                         DropdownMenuItem(
-                            text = { Text("Bagikan") },
-                            leadingIcon = { Icon(Icons.Rounded.Share, null) },
+                            text = { Text("Bagikan", color = SonoraColors.Alabaster) },
+                            leadingIcon = { Icon(Icons.Rounded.Share, null, tint = SonoraColors.Alabaster) },
                             onClick = {
                                 menuOpen = false
                                 val vid = track.uri.removePrefix("piped://")
@@ -185,24 +194,35 @@ fun NowPlayingScreen(
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text("Masukkan ke playlist") },
-                            leadingIcon = { Icon(Icons.Rounded.PlaylistAdd, null) },
+                            text = { Text("Masukkan ke playlist", color = SonoraColors.Alabaster) },
+                            leadingIcon = { Icon(Icons.Rounded.PlaylistAdd, null, tint = SonoraColors.Alabaster) },
                             onClick = {
                                 menuOpen = false
                                 showAddToPlaylist = true
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text("Daftar playlist") },
-                            leadingIcon = { Icon(Icons.Rounded.QueueMusic, null) },
+                            text = { Text("Daftar playlist", color = SonoraColors.Alabaster) },
+                            leadingIcon = { Icon(Icons.Rounded.QueueMusic, null, tint = SonoraColors.Alabaster) },
                             onClick = {
                                 menuOpen = false
                                 showPlaylistList = true
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text(if (track.isOfflineAvailable) "Sudah diunduh" else "Download lagu") },
-                            leadingIcon = { Icon(if (track.isOfflineAvailable) Icons.Rounded.CheckCircle else Icons.Rounded.Download, null) },
+                            text = {
+                                Text(
+                                    if (track.isOfflineAvailable) "Sudah diunduh" else "Download lagu",
+                                    color = if (track.isOfflineAvailable) SonoraColors.HiResGold else SonoraColors.Alabaster
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    if (track.isOfflineAvailable) Icons.Rounded.CheckCircle else Icons.Rounded.Download,
+                                    null,
+                                    tint = if (track.isOfflineAvailable) SonoraColors.HiResGold else SonoraColors.Alabaster
+                                )
+                            },
                             enabled = !track.isOfflineAvailable,
                             onClick = {
                                 menuOpen = false
@@ -214,14 +234,14 @@ fun NowPlayingScreen(
             }
         }
 
-        // Large Album Cover
+        // Large Album Artwork
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(vertical = 8.dp),
             contentAlignment = Alignment.Center
         ) {
-            StudioCoverArt(track = track, size = 306.dp, cornerRadius = 10.dp)
+            StudioCoverArt(track = track, size = 304.dp, cornerRadius = 18.dp)
         }
 
         // Track Title, Artist, Offline Download & Like
@@ -233,16 +253,17 @@ fun NowPlayingScreen(
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = track.title,
-                    fontSize = 22.sp,
+                    fontSize = 21.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White,
+                    letterSpacing = (-0.4).sp,
+                    color = SonoraColors.Alabaster,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = track.artist,
-                    fontSize = 15.sp,
-                    color = Color.White.copy(alpha = 0.75f),
+                    fontSize = 14.sp,
+                    color = SonoraColors.StoneMuted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -260,7 +281,8 @@ fun NowPlayingScreen(
                         Icon(
                             imageVector = if (!track.localOfflinePath.isNullOrBlank()) Icons.Rounded.CheckCircle else Icons.Rounded.Download,
                             contentDescription = "Unduh Offline",
-                            tint = if (!track.localOfflinePath.isNullOrBlank()) SonoraColors.SignalCoral else Color.White
+                            tint = if (!track.localOfflinePath.isNullOrBlank()) SonoraColors.HiResGold else SonoraColors.StoneMuted,
+                            modifier = Modifier.size(22.dp)
                         )
                     }
                 }
@@ -268,40 +290,59 @@ fun NowPlayingScreen(
                     Icon(
                         imageVector = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                         contentDescription = "Sukai",
-                        tint = if (isLiked) SonoraColors.SignalCoral else Color.White,
-                        modifier = Modifier.size(26.dp)
+                        tint = if (isLiked) SonoraColors.Alabaster else SonoraColors.StoneMuted,
+                        modifier = Modifier.size(24.dp)
                     )
                 }
             }
         }
 
-        // Seekbar + Timecodes
-        Column {
+        // Precision Seekbar + Champagne Brass Bitrate Pill
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Slider(
                 value = progress,
                 onValueChange = { frac -> onSeek((frac * safeDur).toLong()) },
                 colors = SliderDefaults.colors(
-                    thumbColor = Color.White,
-                    activeTrackColor = Color.White,
-                    inactiveTrackColor = Color.White.copy(alpha = 0.24f)
+                    thumbColor = SonoraColors.Alabaster,
+                    activeTrackColor = SonoraColors.Alabaster,
+                    inactiveTrackColor = Color.White.copy(alpha = 0.14f)
                 )
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(formatTimeMs(positionMs), fontSize = 11.sp, color = SonoraColors.StoneMuted)
                 Text(
-                    text = "${liveFormat.bitDepth}-bit/${liveFormat.sampleRateHz / 1000}kHz ${liveFormat.codec}",
+                    formatTimeMs(positionMs),
                     fontFamily = FontFamily.Monospace,
-                    fontSize = 10.sp,
-                    color = SonoraColors.SignalCoral
+                    fontSize = 10.5.sp,
+                    color = SonoraColors.StoneMuted
                 )
-                Text(formatTimeMs(safeDur), fontSize = 11.sp, color = SonoraColors.StoneMuted)
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(99.dp))
+                        .border(1.dp, SonoraColors.HiResGold.copy(alpha = 0.30f), RoundedCornerShape(99.dp))
+                        .padding(horizontal = 9.dp, vertical = 2.5.dp)
+                ) {
+                    Text(
+                        text = "${liveFormat.bitDepth}-BIT · ${liveFormat.sampleRateHz / 1000} kHz",
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = SonoraColors.HiResGold
+                    )
+                }
+                Text(
+                    formatTimeMs(safeDur),
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.5.sp,
+                    color = SonoraColors.StoneMuted
+                )
             }
         }
 
-        // Classic Spotify Transport Controls
+        // Transport Controls
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -311,49 +352,60 @@ fun NowPlayingScreen(
                 Icon(
                     Icons.Rounded.Shuffle,
                     contentDescription = "Acak",
-                    tint = if (shuffleEnabled) SonoraColors.SignalCoral else Color.White.copy(alpha = 0.78f),
-                    modifier = Modifier.size(24.dp)
+                    tint = if (shuffleEnabled) SonoraColors.Alabaster else SonoraColors.StoneDim,
+                    modifier = Modifier.size(22.dp)
                 )
             }
-            IconButton(onClick = onPrev, modifier = Modifier.size(54.dp)) {
-                Icon(Icons.Rounded.SkipPrevious, contentDescription = "Sebelumnya", tint = Color.White, modifier = Modifier.size(38.dp))
+            IconButton(onClick = onPrev, modifier = Modifier.size(52.dp)) {
+                Icon(
+                    Icons.Rounded.SkipPrevious,
+                    contentDescription = "Sebelumnya",
+                    tint = SonoraColors.Alabaster,
+                    modifier = Modifier.size(34.dp)
+                )
             }
             Box(
                 modifier = Modifier
-                    .size(66.dp)
+                    .size(64.dp)
                     .clip(CircleShape)
-                    .background(Color.White)
+                    .background(SonoraColors.Alabaster)
                     .clickable { onTogglePlay() },
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                     contentDescription = "Putar/Jeda",
-                    tint = Color.Black,
-                    modifier = Modifier.size(36.dp)
+                    tint = SonoraColors.Obsidian,
+                    modifier = Modifier.size(34.dp)
                 )
             }
-            IconButton(onClick = onNext, modifier = Modifier.size(54.dp)) {
-                Icon(Icons.Rounded.SkipNext, contentDescription = "Berikutnya", tint = Color.White, modifier = Modifier.size(38.dp))
+            IconButton(onClick = onNext, modifier = Modifier.size(52.dp)) {
+                Icon(
+                    Icons.Rounded.SkipNext,
+                    contentDescription = "Berikutnya",
+                    tint = SonoraColors.Alabaster,
+                    modifier = Modifier.size(34.dp)
+                )
             }
             IconButton(onClick = onCycleRepeat) {
                 Icon(
                     imageVector = if (repeatMode == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
                     contentDescription = "Ulangi",
-                    tint = if (repeatMode != Player.REPEAT_MODE_OFF) SonoraColors.SignalCoral else Color.White.copy(alpha = 0.78f),
-                    modifier = Modifier.size(24.dp)
+                    tint = if (repeatMode != Player.REPEAT_MODE_OFF) SonoraColors.Alabaster else SonoraColors.StoneDim,
+                    modifier = Modifier.size(22.dp)
                 )
             }
         }
 
-        // Bottom Hardware & EQ Strip (Spotify Connect Style)
+        // Hardware & EQ Strip
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
-                .background(SonoraColors.SurfaceElevated.copy(alpha = 0.75f))
+                .clip(RoundedCornerShape(12.dp))
+                .background(SonoraColors.SurfaceDark)
+                .border(1.dp, SonoraColors.HairlineSoft, RoundedCornerShape(12.dp))
                 .clickable { onOpenEqualizer() }
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+                .padding(horizontal = 13.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -362,54 +414,59 @@ fun NowPlayingScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.weight(1f)
             ) {
-                val devIcon = when (deviceStatus.category) {
-                    OutputDeviceCategory.AIRPODS, OutputDeviceCategory.APPLE_EARPODS -> Icons.Rounded.Headphones
-                    OutputDeviceCategory.CAR_HEAD_UNIT, OutputDeviceCategory.ANDROID_AUTO -> Icons.Rounded.DirectionsCar
-                    else -> Icons.Rounded.Speaker
-                }
-                Icon(devIcon, contentDescription = null, tint = SonoraColors.SignalCoral, modifier = Modifier.size(18.dp))
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(SonoraColors.HardwareLive)
+                )
                 Text(
-                    text = "${deviceStatus.deviceName} • EQ ${if (eqState.enabled) eqState.presetName else "Off"}",
-                    fontSize = 12.sp,
+                    text = "${deviceStatus.deviceName} · ${if (eqState.enabled) eqState.presetName else "Bypass"}",
+                    fontSize = 11.5.sp,
                     fontWeight = FontWeight.Medium,
-                    color = SonoraColors.SignalCoral,
+                    color = SonoraColors.Alabaster,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            HiResBadge(text = if (track.isHiRes) "HI-RES" else track.codec, isHiRes = track.isHiRes)
+            HiResBadge(
+                text = if (track.isHiRes) track.codec else liveFormat.codec,
+                isHiRes = track.isHiRes
+            )
         }
 
-        // Spotify-Style Colorful Lyrics Card
+        // Smoked Graphite Live Lyrics Card
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
-                .background(lerp(Color(track.accentHex), Color(0xFF1A1A1F), 0.45f))
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .background(SonoraColors.SurfaceDark)
+                .border(1.dp, SonoraColors.HairlineSoft, RoundedCornerShape(14.dp))
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                text = "Lirik",
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color.White
+                text = "LIRIK",
+                fontFamily = FontFamily.Monospace,
+                fontSize = 9.5.sp,
+                letterSpacing = 1.sp,
+                color = SonoraColors.StoneMuted
             )
             val shownLyrics = lyrics.ifEmpty { track.lyrics }
             if (shownLyrics.isEmpty()) {
                 Text(
                     text = "Lirik belum tersedia untuk lagu ini",
-                    fontSize = 14.sp,
-                    color = Color.White.copy(alpha = 0.55f)
+                    fontSize = 13.5.sp,
+                    color = SonoraColors.StoneDim
                 )
             } else {
-                shownLyrics.forEach { line ->
+                shownLyrics.forEachIndexed { idx, line ->
                     Text(
                         text = line,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White.copy(alpha = 0.92f),
-                        lineHeight = 24.sp
+                        fontSize = 15.sp,
+                        fontWeight = if (idx == 0) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (idx == 0) SonoraColors.Alabaster else SonoraColors.StoneMuted,
+                        lineHeight = 22.sp
                     )
                 }
             }
@@ -421,35 +478,38 @@ fun NowPlayingScreen(
             AlertDialog(
                 onDismissRequest = { showAddToPlaylist = false },
                 containerColor = SonoraColors.SurfaceElevated,
-                title = { Text("Masukkan ke playlist", color = Color.White) },
+                title = { Text("Masukkan ke playlist", color = SonoraColors.Alabaster, fontWeight = FontWeight.Bold) },
                 text = {
                     Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                         if (playlists.isEmpty()) {
-                            Text("Belum ada playlist", color = Color.White.copy(alpha = 0.6f))
+                            Text("Belum ada playlist", color = SonoraColors.StoneMuted)
                         }
                         playlists.forEach { pl ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
                                     .clickable {
                                         onAddToPlaylist(pl.id)
                                         showAddToPlaylist = false
                                     }
-                                    .padding(vertical = 10.dp),
+                                    .padding(vertical = 10.dp, horizontal = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Rounded.QueueMusic, null, tint = SonoraColors.SignalCoral)
+                                Icon(Icons.Rounded.QueueMusic, null, tint = SonoraColors.HiResGold)
                                 Spacer(modifier = Modifier.size(10.dp))
                                 Column {
-                                    Text(pl.name, color = Color.White, fontWeight = FontWeight.SemiBold)
-                                    Text("${pl.trackIds.size} lagu", fontSize = 11.sp, color = Color.White.copy(alpha = 0.6f))
+                                    Text(pl.name, color = SonoraColors.Alabaster, fontWeight = FontWeight.SemiBold)
+                                    Text("${pl.trackIds.size} lagu", fontSize = 11.sp, color = SonoraColors.StoneMuted)
                                 }
                             }
                         }
                     }
                 },
                 confirmButton = {
-                    TextButton(onClick = { showAddToPlaylist = false }) { Text("Tutup") }
+                    TextButton(onClick = { showAddToPlaylist = false }) {
+                        Text("Tutup", color = SonoraColors.Alabaster)
+                    }
                 }
             )
         }
@@ -458,24 +518,24 @@ fun NowPlayingScreen(
             AlertDialog(
                 onDismissRequest = { showPlaylistList = false },
                 containerColor = SonoraColors.SurfaceElevated,
-                title = { Text("Daftar Playlist", color = Color.White) },
+                title = { Text("Daftar Playlist", color = SonoraColors.Alabaster, fontWeight = FontWeight.Bold) },
                 text = {
                     Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                         if (playlists.isEmpty()) {
-                            Text("Belum ada playlist", color = Color.White.copy(alpha = 0.6f))
+                            Text("Belum ada playlist", color = SonoraColors.StoneMuted)
                         }
                         playlists.forEach { pl ->
                             Column(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
                                 Text(
                                     text = "${pl.name} • ${pl.trackIds.size} lagu",
-                                    color = Color.White,
+                                    color = SonoraColors.Alabaster,
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 if (pl.description.isNotBlank()) {
                                     Text(
                                         text = pl.description,
                                         fontSize = 11.sp,
-                                        color = Color.White.copy(alpha = 0.6f),
+                                        color = SonoraColors.StoneMuted,
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -485,7 +545,9 @@ fun NowPlayingScreen(
                     }
                 },
                 confirmButton = {
-                    TextButton(onClick = { showPlaylistList = false }) { Text("Tutup") }
+                    TextButton(onClick = { showPlaylistList = false }) {
+                        Text("Tutup", color = SonoraColors.Alabaster)
+                    }
                 }
             )
         }
@@ -519,19 +581,21 @@ fun CarCockpitScreen(
                 Box(
                     modifier = Modifier
                         .size(40.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(SonoraColors.CarBlue.copy(alpha = 0.16f)),
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(SonoraColors.SurfaceDark)
+                        .border(1.dp, SonoraColors.Hairline, RoundedCornerShape(11.dp)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Rounded.DirectionsCar, contentDescription = null, tint = SonoraColors.CarBlue)
+                    Icon(Icons.Rounded.DirectionsCar, contentDescription = null, tint = SonoraColors.Alabaster)
                 }
                 Column {
                     Text(
                         text = "CAR COCKPIT MODE",
                         fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp,
+                        fontSize = 10.sp,
+                        letterSpacing = 0.8.sp,
                         fontWeight = FontWeight.Bold,
-                        color = SonoraColors.CarBlue
+                        color = SonoraColors.HiResGold
                     )
                     Text(
                         text = deviceStatus.deviceName,
@@ -544,14 +608,15 @@ fun CarCockpitScreen(
 
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(SonoraColors.SurfaceElevated)
+                    .clip(RoundedCornerShape(99.dp))
+                    .background(SonoraColors.SurfaceDark)
+                    .border(1.dp, SonoraColors.Hairline, RoundedCornerShape(99.dp))
                     .clickable { onExitCarMode() }
                     .padding(horizontal = 14.dp, vertical = 9.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Icon(Icons.Rounded.Close, contentDescription = null, tint = SonoraColors.Alabaster, modifier = Modifier.size(16.dp))
-                    Text("Keluar", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = SonoraColors.Alabaster)
+                    Text("Keluar", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = SonoraColors.Alabaster)
                 }
             }
         }
@@ -561,7 +626,7 @@ fun CarCockpitScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            StudioCoverArt(track = track, size = 210.dp, cornerRadius = 16.dp)
+            StudioCoverArt(track = track, size = 216.dp, cornerRadius = 18.dp)
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     text = track.title,
@@ -573,19 +638,19 @@ fun CarCockpitScreen(
                 )
                 Text(
                     text = track.artist,
-                    fontSize = 17.sp,
+                    fontSize = 16.sp,
                     color = SonoraColors.StoneMuted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            HiResBadge(text = "${track.technicalSpecLabel} • CAR AUDIO EQ", isHiRes = true)
+            HiResBadge(text = "${track.technicalSpecLabel} · CAR AUDIO EQ", isHiRes = true)
         }
 
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = 12.dp),
+                .padding(bottom = 14.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -593,26 +658,27 @@ fun CarCockpitScreen(
                 modifier = Modifier
                     .size(76.dp)
                     .clip(CircleShape)
-                    .background(SonoraColors.SurfaceElevated)
+                    .background(SonoraColors.SurfaceDark)
+                    .border(1.dp, SonoraColors.Hairline, CircleShape)
                     .clickable { onPrev() },
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Rounded.SkipPrevious, contentDescription = "Sebelumnya", tint = SonoraColors.Alabaster, modifier = Modifier.size(40.dp))
+                Icon(Icons.Rounded.SkipPrevious, contentDescription = "Sebelumnya", tint = SonoraColors.Alabaster, modifier = Modifier.size(38.dp))
             }
 
             Box(
                 modifier = Modifier
-                    .size(98.dp)
+                    .size(96.dp)
                     .clip(CircleShape)
-                    .background(SonoraColors.SignalCoral)
+                    .background(SonoraColors.Alabaster)
                     .clickable { onTogglePlay() },
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                     contentDescription = "Putar/Jeda",
-                    tint = Color.Black,
-                    modifier = Modifier.size(48.dp)
+                    tint = SonoraColors.Obsidian,
+                    modifier = Modifier.size(46.dp)
                 )
             }
 
@@ -620,11 +686,12 @@ fun CarCockpitScreen(
                 modifier = Modifier
                     .size(76.dp)
                     .clip(CircleShape)
-                    .background(SonoraColors.SurfaceElevated)
+                    .background(SonoraColors.SurfaceDark)
+                    .border(1.dp, SonoraColors.Hairline, CircleShape)
                     .clickable { onNext() },
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Rounded.SkipNext, contentDescription = "Berikutnya", tint = SonoraColors.Alabaster, modifier = Modifier.size(40.dp))
+                Icon(Icons.Rounded.SkipNext, contentDescription = "Berikutnya", tint = SonoraColors.Alabaster, modifier = Modifier.size(38.dp))
             }
         }
     }

@@ -29,9 +29,9 @@
     <application
         android:name=".SonoraApplication"
         android:allowBackup="true"
-        android:icon="@drawable/ic_sonora_launcher"
+        android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
-        android:roundIcon="@drawable/ic_sonora_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.SonoraHiFi"
         android:usesCleartextTraffic="true">

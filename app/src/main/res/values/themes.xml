@@ -1,8 +1,8 @@
 <resources>
     <style name="Theme.SonoraHiFi" parent="android:Theme.Material.NoActionBar">
-        <item name="android:statusBarColor">#121212</item>
-        <item name="android:navigationBarColor">#121212</item>
-        <item name="android:windowBackground">#121212</item>
+        <item name="android:statusBarColor">#070709</item>
+        <item name="android:navigationBarColor">#070709</item>
+        <item name="android:windowBackground">#070709</item>
         <item name="android:windowLightStatusBar">false</item>
     </style>
 </resources>

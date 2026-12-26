@@ -5,12 +5,14 @@ import android.net.Uri
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -53,16 +55,17 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.sonora.hifi.R
 import com.sonora.hifi.model.AudioDeviceStatus
 import com.sonora.hifi.model.OutputDeviceCategory
 import com.sonora.hifi.model.Track
@@ -81,6 +84,18 @@ private val coverHttpClient = OkHttpClient.Builder()
     .readTimeout(12, TimeUnit.SECONDS)
     .build()
 
+/** Map built-in demo tracks to crisp bundled editorial photography drawables. */
+fun demoCoverDrawableRes(trackIdOrTitle: String): Int? {
+    val key = trackIdOrTitle.lowercase()
+    return when {
+        key.contains("kemang") || key.contains("master") || key.contains("nocturne") -> R.drawable.cover_nocturne
+        key.contains("neon") || key.contains("jakarta") || key.contains("drive") -> R.drawable.cover_synth
+        key.contains("ubud") || key.contains("pagi") || key.contains("akustik") -> R.drawable.cover_acoustic
+        key.contains("menteng") || key.contains("jazz") -> R.drawable.cover_jazz
+        else -> null
+    }
+}
+
 @Composable
 fun RemoteOrProceduralCover(
     title: String,
@@ -89,10 +104,14 @@ fun RemoteOrProceduralCover(
     secondaryHex: Long,
     size: Dp,
     cornerRadius: Dp = 8.dp,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    trackId: String? = null
 ) {
     val context = LocalContext.current
     var loadedBitmap by remember(coverUri) { mutableStateOf<ImageBitmap?>(null) }
+    val localRes = remember(trackId, title, coverUri) {
+        if (coverUri.isNullOrBlank()) demoCoverDrawableRes(trackId ?: title) else null
+    }
 
     LaunchedEffect(coverUri) {
         loadedBitmap = null
@@ -102,7 +121,7 @@ fun RemoteOrProceduralCover(
                 if (uriStr.startsWith("http")) {
                     val req = Request.Builder()
                         .url(uriStr)
-                        .header("User-Agent", "SonoraHiFi/1.0")
+                        .header("User-Agent", "Sonora/1.1")
                         .build()
                     coverHttpClient.newCall(req).execute().use { resp ->
                         if (resp.isSuccessful) {
@@ -126,52 +145,61 @@ fun RemoteOrProceduralCover(
         modifier = modifier
             .size(size)
             .clip(RoundedCornerShape(cornerRadius))
-            .background(Color(secondaryHex))
+            .background(SonoraColors.SurfaceElevated)
+            .border(1.dp, SonoraColors.HairlineSoft, RoundedCornerShape(cornerRadius))
     ) {
         val bmp = loadedBitmap
-        if (bmp != null) {
-            Image(
-                bitmap = bmp,
-                contentDescription = title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
-        } else {
-            val accent = Color(accentHex)
-            val base = Color(secondaryHex)
-            val seed = abs(title.hashCode())
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                drawRect(
-                    brush = Brush.linearGradient(
-                        colors = listOf(accent.copy(alpha = 0.85f), base, Color(0xFF141418)),
-                        start = Offset.Zero,
-                        end = Offset(this.size.width, this.size.height)
-                    )
-                )
-                // Soft editorial abstract shapes (distinct per title, never repetitive vinyl circles)
-                val cx = this.size.width * (0.25f + (seed % 50) / 100f)
-                val cy = this.size.height * (0.25f + ((seed / 7) % 50) / 100f)
-                drawCircle(
-                    color = Color.White.copy(alpha = 0.12f),
-                    radius = this.size.minDimension * 0.42f,
-                    center = Offset(cx, cy)
-                )
-                drawCircle(
-                    color = accent.copy(alpha = 0.35f),
-                    radius = this.size.minDimension * 0.24f,
-                    center = Offset(this.size.width - cx * 0.5f, this.size.height - cy * 0.5f)
+        when {
+            bmp != null -> {
+                Image(
+                    bitmap = bmp,
+                    contentDescription = title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
                 )
             }
-            if (size >= 70.dp) {
-                Text(
-                    text = title.take(2).uppercase(),
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = if (size >= 140.dp) 28.sp else 18.sp,
-                    color = Color.White.copy(alpha = 0.88f),
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(10.dp)
+            localRes != null -> {
+                Image(
+                    painter = painterResource(id = localRes),
+                    contentDescription = title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
                 )
+            }
+            else -> {
+                val seed = abs(title.hashCode())
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    drawRect(
+                        brush = Brush.linearGradient(
+                            colors = listOf(Color(0xFF282830), Color(0xFF141418), Color(0xFF0A0A0D)),
+                            start = Offset.Zero,
+                            end = Offset(this.size.width, this.size.height)
+                        )
+                    )
+                    val cx = this.size.width * (0.28f + (seed % 44) / 100f)
+                    val cy = this.size.height * (0.28f + ((seed / 7) % 44) / 100f)
+                    drawCircle(
+                        color = Color.White.copy(alpha = 0.08f),
+                        radius = this.size.minDimension * 0.42f,
+                        center = Offset(cx, cy)
+                    )
+                    drawCircle(
+                        color = SonoraColors.HiResGold.copy(alpha = 0.14f),
+                        radius = this.size.minDimension * 0.18f,
+                        center = Offset(this.size.width - cx * 0.45f, this.size.height - cy * 0.45f)
+                    )
+                }
+                if (size >= 70.dp) {
+                    Text(
+                        text = title.take(2).uppercase(),
+                        fontWeight = FontWeight.Bold,
+                        fontSize = if (size >= 140.dp) 24.sp else 16.sp,
+                        color = SonoraColors.Alabaster.copy(alpha = 0.8f),
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(10.dp)
+                    )
+                }
             }
         }
     }
@@ -181,7 +209,7 @@ fun RemoteOrProceduralCover(
 fun StudioCoverArt(
     track: Track,
     size: Dp,
-    cornerRadius: Dp = 8.dp,
+    cornerRadius: Dp = 9.dp,
     modifier: Modifier = Modifier
 ) {
     RemoteOrProceduralCover(
@@ -191,27 +219,30 @@ fun StudioCoverArt(
         secondaryHex = track.secondaryHex,
         size = size,
         cornerRadius = cornerRadius,
-        modifier = modifier
+        modifier = modifier,
+        trackId = track.id
     )
 }
 
 @Composable
 fun HiResBadge(text: String, isHiRes: Boolean, modifier: Modifier = Modifier) {
-    val fg = if (isHiRes) SonoraColors.SignalCoral else SonoraColors.StoneMuted
-    val bg = if (isHiRes) SonoraColors.SignalCoral.copy(alpha = 0.14f) else SonoraColors.SurfaceElevated
+    val fg = if (isHiRes) SonoraColors.HiResGold else SonoraColors.StoneMuted
+    val border = if (isHiRes) SonoraColors.HiResGold.copy(alpha = 0.30f) else SonoraColors.Hairline
 
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(4.dp))
-            .background(bg)
-            .padding(horizontal = 6.dp, vertical = 2.dp)
+            .clip(RoundedCornerShape(99.dp))
+            .background(Color.Transparent)
+            .border(1.dp, border, RoundedCornerShape(99.dp))
+            .padding(horizontal = 8.dp, vertical = 2.5.dp)
     ) {
         Text(
             text = text,
             color = fg,
             fontFamily = FontFamily.Monospace,
             fontWeight = FontWeight.SemiBold,
-            fontSize = 10.sp,
+            fontSize = 9.5.sp,
+            letterSpacing = 0.4.sp,
             maxLines = 1
         )
     }
@@ -224,12 +255,6 @@ fun HardwareCompactPill(
     onToggleCarMode: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val tint = when {
-        status.isCarAudio -> SonoraColors.CarBlue
-        status.isAppleHardware -> SonoraColors.AppleSilver
-        status.isHiResCapable -> SonoraColors.HiResGold
-        else -> SonoraColors.SignalCoral
-    }
     val icon = when (status.category) {
         OutputDeviceCategory.AIRPODS, OutputDeviceCategory.APPLE_EARPODS -> Icons.Rounded.Headphones
         OutputDeviceCategory.CAR_HEAD_UNIT, OutputDeviceCategory.ANDROID_AUTO -> Icons.Rounded.DirectionsCar
@@ -241,33 +266,55 @@ fun HardwareCompactPill(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(SonoraColors.SurfaceElevated.copy(alpha = 0.72f))
+            .clip(RoundedCornerShape(14.dp))
+            .background(SonoraColors.SurfaceDark)
+            .border(1.dp, SonoraColors.HairlineSoft, RoundedCornerShape(14.dp))
             .clickable { onRefresh() }
-            .padding(horizontal = 12.dp, vertical = 9.dp),
+            .padding(horizontal = 13.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color.White.copy(alpha = 0.06f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, contentDescription = null, tint = SonoraColors.Alabaster, modifier = Modifier.size(17.dp))
+        }
+
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = when {
-                    status.isAppleHardware -> "Apple Audio: ${status.deviceName}"
-                    status.isCarAudio -> "Car Audio: ${status.deviceName}"
-                    else -> status.deviceName
-                },
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = SonoraColors.Alabaster,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(5.dp)
+                        .clip(CircleShape)
+                        .background(SonoraColors.HardwareLive)
+                )
+                Text(
+                    text = when {
+                        status.isAppleHardware -> status.deviceName
+                        status.isCarAudio -> "Car · ${status.deviceName}"
+                        else -> status.deviceName
+                    },
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = SonoraColors.Alabaster,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
             val batInfo = if (status.batteryLeft != null || status.batteryRight != null) {
-                " • L:${status.batteryLeft ?: "-"}% R:${status.batteryRight ?: "-"}%"
+                " • L ${status.batteryLeft ?: "-"}%  R ${status.batteryRight ?: "-"}%"
             } else ""
             Text(
                 text = "${status.encodingLabel} • ${status.maxSampleRateHz / 1000} kHz$batInfo",
-                fontSize = 11.sp,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 10.sp,
                 color = SonoraColors.StoneMuted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -276,16 +323,17 @@ fun HardwareCompactPill(
 
         Box(
             modifier = Modifier
-                .clip(RoundedCornerShape(20.dp))
-                .background(if (status.isCarAudio) SonoraColors.CarBlue else Color(0xFF38383E))
+                .clip(RoundedCornerShape(99.dp))
+                .background(if (status.isCarAudio) SonoraColors.Alabaster else SonoraColors.SurfaceElevated)
+                .border(1.dp, SonoraColors.Hairline, RoundedCornerShape(99.dp))
                 .clickable { onToggleCarMode() }
-                .padding(horizontal = 11.dp, vertical = 5.dp)
+                .padding(horizontal = 12.dp, vertical = 6.dp)
         ) {
             Text(
                 text = "Car UI",
                 fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                color = if (status.isCarAudio) Color.Black else SonoraColors.Alabaster
+                fontWeight = FontWeight.SemiBold,
+                color = if (status.isCarAudio) SonoraColors.Obsidian else SonoraColors.Alabaster
             )
         }
     }
@@ -306,56 +354,63 @@ fun TrackListItem(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (isActive) SonoraColors.SurfaceDark else Color.Transparent)
             .clickable { onPlay() }
             .padding(horizontal = 8.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        StudioCoverArt(track = track, size = 48.dp, cornerRadius = 5.dp)
+        StudioCoverArt(track = track, size = 46.dp, cornerRadius = 8.dp)
 
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = track.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = SonoraColors.Alabaster,
+                    fontWeight = if (isActive) FontWeight.Bold else FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (track.isHiRes) {
+                    Text(
+                        text = "${track.bitDepth}/${track.sampleRateHz / 1000}",
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 9.sp,
+                        color = SonoraColors.HiResGold
+                    )
+                }
+            }
+
+            val srcLabel = when (track.sourceType) {
+                TrackSourceType.AUDIUS_STREAM -> "Audius"
+                TrackSourceType.PIPED_STREAM -> "YouTube"
+                TrackSourceType.LOCAL -> "Lokal"
+                TrackSourceType.DEMO_HIRES -> "Master"
+                TrackSourceType.NAVIDROME -> "Server"
+                TrackSourceType.CUSTOM_STREAM -> "Stream"
+            }
+            val offTag = if (track.isOfflineAvailable) " • Offline" else ""
             Text(
-                text = track.title,
-                style = MaterialTheme.typography.titleMedium,
-                color = if (isActive) SonoraColors.SignalCoral else SonoraColors.Alabaster,
+                text = "${track.artist} • $srcLabel$offTag",
+                fontSize = 11.5.sp,
+                color = if (isActive) SonoraColors.HiResGold else SonoraColors.StoneMuted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (track.isOfflineAvailable) {
-                    Icon(
-                        Icons.Rounded.CheckCircle,
-                        contentDescription = "Offline",
-                        tint = SonoraColors.SignalCoral,
-                        modifier = Modifier.size(12.dp)
-                    )
-                }
-                val srcLabel = when (track.sourceType) {
-                    TrackSourceType.AUDIUS_STREAM -> "Audius"
-                    TrackSourceType.PIPED_STREAM -> "YouTube"
-                    TrackSourceType.LOCAL -> "Lokal"
-                    TrackSourceType.DEMO_HIRES -> "Master"
-                    TrackSourceType.NAVIDROME -> "Server"
-                    TrackSourceType.CUSTOM_STREAM -> "Stream"
-                }
-                Text(
-                    text = "${track.artist} • $srcLabel • ${track.codec}",
-                    fontSize = 12.sp,
-                    color = SonoraColors.StoneMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
         }
 
         if (downloadProgress != null) {
             CircularProgressIndicator(
                 progress = { downloadProgress },
-                modifier = Modifier.size(20.dp),
-                color = SonoraColors.SignalCoral,
-                strokeWidth = 2.dp
+                modifier = Modifier.size(18.dp),
+                color = SonoraColors.Alabaster,
+                strokeWidth = 1.8.dp
             )
         } else if (track.sourceType in setOf(
                 TrackSourceType.AUDIUS_STREAM,
@@ -365,32 +420,32 @@ fun TrackListItem(
             )
         ) {
             if (!track.localOfflinePath.isNullOrBlank()) {
-                IconButton(onClick = { onRemoveOffline?.invoke() }, modifier = Modifier.size(34.dp)) {
+                IconButton(onClick = { onRemoveOffline?.invoke() }, modifier = Modifier.size(32.dp)) {
                     Icon(
                         Icons.Rounded.CheckCircle,
                         contentDescription = "Tersedia Offline",
-                        tint = SonoraColors.SignalCoral,
-                        modifier = Modifier.size(18.dp)
+                        tint = SonoraColors.HiResGold,
+                        modifier = Modifier.size(17.dp)
                     )
                 }
             } else {
-                IconButton(onClick = { onDownloadOffline?.invoke() }, modifier = Modifier.size(34.dp)) {
+                IconButton(onClick = { onDownloadOffline?.invoke() }, modifier = Modifier.size(32.dp)) {
                     Icon(
                         Icons.Rounded.Download,
                         contentDescription = "Unduh Offline",
                         tint = SonoraColors.StoneMuted,
-                        modifier = Modifier.size(19.dp)
+                        modifier = Modifier.size(17.dp)
                     )
                 }
             }
         }
 
-        IconButton(onClick = onToggleLike, modifier = Modifier.size(34.dp)) {
+        IconButton(onClick = onToggleLike, modifier = Modifier.size(32.dp)) {
             Icon(
                 imageVector = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                 contentDescription = "Suka",
-                tint = if (isLiked) SonoraColors.SignalCoral else SonoraColors.StoneMuted,
-                modifier = Modifier.size(19.dp)
+                tint = if (isLiked) SonoraColors.Alabaster else SonoraColors.StoneDim,
+                modifier = Modifier.size(17.dp)
             )
         }
     }
@@ -407,14 +462,13 @@ fun MiniPlayerBar(
     onToggleLike: () -> Unit,
     onOpenNowPlaying: () -> Unit
 ) {
-    val pillBg = lerp(Color(track.accentHex), Color(0xFF1F1F23), 0.78f)
-
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 4.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(pillBg)
+            .padding(horizontal = 12.dp, vertical = 4.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color(0xEB141418))
+            .border(1.dp, SonoraColors.Hairline, RoundedCornerShape(16.dp))
             .clickable { onOpenNowPlaying() }
     ) {
         Column {
@@ -423,64 +477,82 @@ fun MiniPlayerBar(
                     .fillMaxWidth()
                     .padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(11.dp)
             ) {
-                StudioCoverArt(track = track, size = 42.dp, cornerRadius = 6.dp)
+                StudioCoverArt(track = track, size = 42.dp, cornerRadius = 9.dp)
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = track.title,
-                        fontSize = 13.sp,
+                        fontSize = 13.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = SonoraColors.Alabaster,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Text(
-                        text = "${track.artist} • $deviceName",
-                        fontSize = 11.sp,
-                        color = SonoraColors.SignalCoral,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(5.dp)
+                                .clip(CircleShape)
+                                .background(SonoraColors.HiResGold)
+                        )
+                        Text(
+                            text = "$deviceName • ${track.bitDepth}-bit",
+                            fontSize = 11.sp,
+                            color = SonoraColors.StoneMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
 
                 IconButton(onClick = onToggleLike, modifier = Modifier.size(34.dp)) {
                     Icon(
                         imageVector = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                         contentDescription = "Suka",
-                        tint = if (isLiked) SonoraColors.SignalCoral else SonoraColors.Alabaster,
-                        modifier = Modifier.size(20.dp)
+                        tint = if (isLiked) SonoraColors.Alabaster else SonoraColors.StoneMuted,
+                        modifier = Modifier.size(18.dp)
                     )
                 }
 
-                IconButton(onClick = onTogglePlay, modifier = Modifier.size(36.dp)) {
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(SonoraColors.Alabaster)
+                        .clickable { onTogglePlay() },
+                    contentAlignment = Alignment.Center
+                ) {
                     Icon(
                         imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         contentDescription = "Putar/Jeda",
-                        tint = SonoraColors.Alabaster,
-                        modifier = Modifier.size(26.dp)
+                        tint = SonoraColors.Obsidian,
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
 
-            // Thin flush progress bar at bottom of Spotify floating pill
+            // Ultra-thin precision hairline progress bar
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 10.dp)
+                    .padding(horizontal = 12.dp)
                     .height(2.dp)
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.22f))
+                    .background(Color.White.copy(alpha = 0.12f))
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxHeight()
                         .fillMaxWidth(progressFraction.coerceIn(0f, 1f))
-                        .background(Color.White)
+                        .background(SonoraColors.Alabaster)
                 )
             }
-            Box(modifier = Modifier.height(2.dp))
+            Spacer(modifier = Modifier.height(2.5.dp))
         }
     }
 }
@@ -501,14 +573,14 @@ fun AnalogEqFader(
         Text(
             text = if (gainDb > 0f) "+${gainDb.roundToInt()}" else "${gainDb.roundToInt()}",
             fontFamily = FontFamily.Monospace,
-            fontSize = 10.sp,
-            color = if (!enabled) SonoraColors.StoneDim else if (gainDb != 0f) SonoraColors.SignalCoral else SonoraColors.StoneMuted
+            fontSize = 9.5.sp,
+            color = if (!enabled) SonoraColors.StoneDim else if (gainDb != 0f) SonoraColors.Alabaster else SonoraColors.StoneDim
         )
 
         Box(
             modifier = Modifier
-                .width(30.dp)
-                .height(172.dp)
+                .width(28.dp)
+                .height(176.dp)
                 .pointerInput(enabled) {
                     if (!enabled) return@pointerInput
                     detectVerticalDragGestures { change, _ ->
@@ -528,21 +600,20 @@ fun AnalogEqFader(
                 val trackH = trackBottom - trackTop
                 val centerY = trackTop + trackH * 0.5f
 
-                for (i in 0..4) {
-                    val ty = trackTop + (trackH / 4f) * i
-                    drawLine(
-                        color = SonoraColors.Hairline,
-                        start = Offset(2f, ty),
-                        end = Offset(size.width - 2f, ty),
-                        strokeWidth = if (i == 2) 2.2f else 1f
-                    )
-                }
+                // Center 0 dB reference hairline
+                drawLine(
+                    color = Color.White.copy(alpha = 0.18f),
+                    start = Offset(4f, centerY),
+                    end = Offset(size.width - 4f, centerY),
+                    strokeWidth = 1f
+                )
 
+                // Slim surgical groove
                 drawRoundRect(
-                    color = Color(0xFF0B0B0D),
-                    topLeft = Offset(centerX - 3.dp.toPx(), trackTop),
-                    size = Size(6.dp.toPx(), trackH),
-                    cornerRadius = CornerRadius(6f, 6f)
+                    color = Color.White.copy(alpha = 0.10f),
+                    topLeft = Offset(centerX - 1.5.dp.toPx(), trackTop),
+                    size = Size(3.dp.toPx(), trackH),
+                    cornerRadius = CornerRadius(4f, 4f)
                 )
 
                 val norm = ((gainDb + 12f) / 24f).coerceIn(0f, 1f)
@@ -551,14 +622,14 @@ fun AnalogEqFader(
                 val fillTop = minOf(centerY, thumbY)
                 val fillH = abs(thumbY - centerY)
                 drawRoundRect(
-                    color = if (enabled) SonoraColors.SignalCoral else SonoraColors.StoneDim,
-                    topLeft = Offset(centerX - 2.dp.toPx(), fillTop),
-                    size = Size(4.dp.toPx(), fillH),
+                    color = if (enabled) SonoraColors.Alabaster else SonoraColors.StoneDim,
+                    topLeft = Offset(centerX - 1.5.dp.toPx(), fillTop),
+                    size = Size(3.dp.toPx(), fillH),
                     cornerRadius = CornerRadius(4f, 4f)
                 )
 
-                val capW = 24.dp.toPx()
-                val capH = 14.dp.toPx()
+                val capW = 20.dp.toPx()
+                val capH = 12.dp.toPx()
                 drawRoundRect(
                     color = if (enabled) SonoraColors.Alabaster else SonoraColors.StoneDim,
                     topLeft = Offset(centerX - capW / 2f, thumbY - capH / 2f),
@@ -571,7 +642,7 @@ fun AnalogEqFader(
         Text(
             text = label,
             fontFamily = FontFamily.Monospace,
-            fontSize = 10.sp,
+            fontSize = 9.5.sp,
             color = SonoraColors.StoneMuted
         )
     }

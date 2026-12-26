@@ -18,22 +18,32 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.LibraryMusic
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -69,15 +79,15 @@ private enum class MainTab(val label: String) {
     HOME("Beranda"),
     SEARCH("Cari"),
     LIBRARY("Koleksi"),
-    EQUALIZER("Equalizer")
+    EQUALIZER("EQ")
 }
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(AndroidColor.parseColor("#121212"))
+            statusBarStyle = SystemBarStyle.dark(AndroidColor.parseColor("#070709")),
+            navigationBarStyle = SystemBarStyle.dark(AndroidColor.parseColor("#070709"))
         )
         setContent {
             SonoraTheme {
@@ -200,33 +210,61 @@ fun SonoraAppRoot(vm: SonoraViewModel = viewModel()) {
                         )
                     }
 
-                    NavigationBar(
-                        containerColor = SonoraColors.Obsidian,
-                        tonalElevation = 0.dp
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 10.dp)
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(Color(0xFF0E0E11))
+                            .border(1.dp, SonoraColors.HairlineSoft, RoundedCornerShape(20.dp))
+                            .padding(horizontal = 8.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         MainTab.entries.forEach { tab ->
+                            val selected = currentTab == tab
                             val icon = when (tab) {
-                                MainTab.HOME -> Icons.Rounded.Home
-                                MainTab.SEARCH -> Icons.Rounded.Search
-                                MainTab.LIBRARY -> Icons.Rounded.LibraryMusic
-                                MainTab.EQUALIZER -> Icons.Rounded.GraphicEq
+                                MainTab.HOME -> if (selected) Icons.Rounded.Home else Icons.Outlined.Home
+                                MainTab.SEARCH -> if (selected) Icons.Rounded.Search else Icons.Outlined.Search
+                                MainTab.LIBRARY -> if (selected) Icons.Rounded.LibraryMusic else Icons.Outlined.LibraryMusic
+                                MainTab.EQUALIZER -> if (selected) Icons.Rounded.GraphicEq else Icons.Outlined.GraphicEq
                             }
-                            NavigationBarItem(
-                                selected = currentTab == tab,
-                                onClick = {
-                                    currentTab = tab
-                                    showStreamSources = false
-                                },
-                                icon = { Icon(icon, contentDescription = tab.label) },
-                                label = { Text(tab.label, fontSize = 11.sp, fontWeight = FontWeight.Medium) },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = Color.White,
-                                    selectedTextColor = Color.White,
-                                    indicatorColor = Color.Transparent,
-                                    unselectedIconColor = SonoraColors.StoneMuted,
-                                    unselectedTextColor = SonoraColors.StoneMuted
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null
+                                    ) {
+                                        currentTab = tab
+                                        showStreamSources = false
+                                    }
+                                    .padding(vertical = 2.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = tab.label,
+                                    tint = if (selected) SonoraColors.Alabaster else SonoraColors.StoneDim,
+                                    modifier = Modifier.size(21.dp)
                                 )
-                            )
+                                Text(
+                                    text = tab.label,
+                                    fontSize = 10.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = if (selected) SonoraColors.Alabaster else SonoraColors.StoneDim,
+                                    maxLines = 1
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .width(16.dp)
+                                        .height(2.dp)
+                                        .clip(RoundedCornerShape(99.dp))
+                                        .background(if (selected) SonoraColors.Alabaster else Color.Transparent)
+                                )
+                            }
                         }
                     }
                 }
@@ -411,11 +449,11 @@ fun SonoraAppRoot(vm: SonoraViewModel = viewModel()) {
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
                     .padding(top = 12.dp, start = 20.dp, end = 20.dp)
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(Color.White)
+                    .clip(RoundedCornerShape(99.dp))
+                    .background(SonoraColors.Alabaster)
                     .padding(horizontal = 16.dp, vertical = 9.dp)
             ) {
-                Text(text = msg, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.Black)
+                Text(text = msg, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = SonoraColors.Obsidian)
             }
         }
     }

@@ -1,7 +1,9 @@
 package com.sonora.hifi.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -13,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -20,20 +23,21 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QueueMusic
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -45,6 +49,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -56,12 +61,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.sonora.hifi.R
 import com.sonora.hifi.model.AudioDeviceStatus
 import com.sonora.hifi.model.Playlist
 import com.sonora.hifi.model.Track
@@ -84,7 +94,17 @@ private data class QuickPickItem(
     val playlistId: String?,
     val title: String,
     val cover: String?,
-    val tracks: List<Track>
+    val trackIdHint: String?,
+    val tracks: List<Track>,
+    val isLikedIcon: Boolean = false,
+    val isOfflineIcon: Boolean = false
+)
+
+private data class BrowseGenreTile(
+    val name: String,
+    val apiQuery: String,
+    val bgHex: Long,
+    val coverRes: Int
 )
 
 @Composable
@@ -122,46 +142,73 @@ fun HomeScreen(
         }
     }
 
-    val topGlowColor = Color(currentTrack?.accentHex ?: 0xFF1DB954L).copy(alpha = 0.24f)
-
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
                     colorStops = arrayOf(
-                        0.0f to topGlowColor,
-                        0.28f to SonoraColors.Obsidian,
+                        0.0f to Color.White.copy(alpha = 0.055f),
+                        0.26f to SonoraColors.Obsidian,
                         1.0f to SonoraColors.Obsidian
                     )
                 )
             ),
-        contentPadding = PaddingValues(bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp)
+        contentPadding = PaddingValues(bottom = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
-        // Spotify-Style Top Filter Bar (Avatar + Single-line Chips + Refresh/EQ)
+        // Brand Header + Refresh + Filter Pills
         item {
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(start = 16.dp, end = 12.dp, top = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(SonoraColors.SignalCoral)
-                        .clickable { onOpenEqualizer() },
-                    contentAlignment = Alignment.Center
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("S", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = Color.Black)
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { onOpenEqualizer() }
+                            .padding(end = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.sonora_brand_logo),
+                            contentDescription = "Sonora",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .border(1.dp, SonoraColors.Hairline, RoundedCornerShape(8.dp))
+                        )
+                        Text(
+                            text = "Sonora",
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-0.4).sp,
+                            color = SonoraColors.Alabaster
+                        )
+                    }
+
+                    IconButton(onClick = onRefreshStreams, modifier = Modifier.size(34.dp)) {
+                        Icon(
+                            Icons.Rounded.Refresh,
+                            contentDescription = "Muat ulang stream",
+                            tint = SonoraColors.StoneMuted,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
                 }
 
                 Row(
                     modifier = Modifier
-                        .weight(1f)
+                        .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -169,8 +216,13 @@ fun HomeScreen(
                         val active = selectedChip == chip
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(20.dp))
-                                .background(if (active) SonoraColors.SignalCoral else SonoraColors.SurfaceElevated)
+                                .clip(RoundedCornerShape(99.dp))
+                                .background(if (active) SonoraColors.Alabaster else SonoraColors.SurfaceDark)
+                                .border(
+                                    width = 1.dp,
+                                    color = if (active) SonoraColors.Alabaster else SonoraColors.HairlineSoft,
+                                    shape = RoundedCornerShape(99.dp)
+                                )
                                 .clickable {
                                     selectedChip = chip
                                     if ((chip == HomeChip.OFFLINE) != offlineOnlyMode) {
@@ -183,29 +235,49 @@ fun HomeScreen(
                                 text = chip.label,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = if (active) Color.Black else SonoraColors.Alabaster,
+                                color = if (active) SonoraColors.Obsidian else SonoraColors.StoneMuted,
                                 maxLines = 1
                             )
                         }
                     }
                 }
-
-                IconButton(onClick = onRefreshStreams, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Rounded.Refresh, contentDescription = "Muat ulang stream", tint = SonoraColors.StoneMuted, modifier = Modifier.size(19.dp))
-                }
             }
         }
 
-        // Spotify 2-Column Quick-Pick Grid (6 compact rounded tiles, no borders!)
+        // 2-Column Architectural Quick-Pick Tiles
         item {
-            val quickPicks = remember(playlists, tracks, playlistTracks) {
+            val quickPicks = remember(playlists, tracks, playlistTracks, likedIds) {
                 val items = mutableListOf<QuickPickItem>()
                 val likedTracks = tracks.filter { it.id in likedIds }
-                items += QuickPickItem(null, "Lagu Disukai", likedTracks.firstOrNull()?.coverUri, likedTracks.ifEmpty { tracks })
+                items += QuickPickItem(
+                    playlistId = null,
+                    title = "Lagu Disukai",
+                    cover = likedTracks.firstOrNull()?.coverUri,
+                    trackIdHint = null,
+                    tracks = likedTracks.ifEmpty { tracks },
+                    isLikedIcon = true
+                )
                 playlists.take(8).forEach { pl ->
                     val plTracks = playlistTracks[pl.id]
                         ?: pl.trackIds.mapNotNull { id -> tracks.find { it.id == id } }
-                    items += QuickPickItem(pl.id, pl.name, pl.coverUri ?: plTracks.firstOrNull()?.coverUri, plTracks)
+                    items += QuickPickItem(
+                        playlistId = pl.id,
+                        title = pl.name,
+                        cover = pl.coverUri ?: plTracks.firstOrNull()?.coverUri,
+                        trackIdHint = plTracks.firstOrNull()?.id ?: pl.name,
+                        tracks = plTracks
+                    )
+                }
+                if (items.size < 6) {
+                    val offlineTracks = tracks.filter { it.isOfflineAvailable }
+                    items += QuickPickItem(
+                        playlistId = null,
+                        title = "Offline Siap",
+                        cover = null,
+                        trackIdHint = null,
+                        tracks = offlineTracks.ifEmpty { tracks },
+                        isOfflineIcon = true
+                    )
                 }
                 items.take(6)
             }
@@ -222,38 +294,75 @@ fun HomeScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         rowItems.forEach { pick ->
-                            val title = pick.title
-                            val cover = pick.cover
-                            val qTracks = pick.tracks
                             Row(
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(54.dp)
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(SonoraColors.SurfaceElevated)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(SonoraColors.SurfaceDark)
+                                    .border(1.dp, SonoraColors.HairlineSoft, RoundedCornerShape(10.dp))
                                     .clickable {
                                         val pid = pick.playlistId
                                         if (pid != null) onOpenPlaylist(pid)
-                                        else qTracks.firstOrNull()?.let { onPlayTrack(it, qTracks) }
+                                        else pick.tracks.firstOrNull()?.let { onPlayTrack(it, pick.tracks) }
                                     },
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                RemoteOrProceduralCover(
-                                    title = title,
-                                    coverUri = cover,
-                                    accentHex = if (title == "Lagu Disukai") 0xFF5038A0L else 0xFF1DB954L,
-                                    secondaryHex = 0xFF282830L,
-                                    size = 54.dp,
-                                    cornerRadius = 0.dp
-                                )
+                                when {
+                                    pick.isLikedIcon -> {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(54.dp)
+                                                .background(
+                                                    Brush.linearGradient(
+                                                        listOf(Color(0xFF282830), Color(0xFF141418))
+                                                    )
+                                                ),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.Favorite,
+                                                contentDescription = null,
+                                                tint = SonoraColors.Alabaster,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
+                                    pick.isOfflineIcon -> {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(54.dp)
+                                                .background(Color(0xFF18181E)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.DownloadDone,
+                                                contentDescription = null,
+                                                tint = SonoraColors.HiResGold,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
+                                    else -> {
+                                        RemoteOrProceduralCover(
+                                            title = pick.title,
+                                            coverUri = pick.cover,
+                                            accentHex = 0xFF282830L,
+                                            secondaryHex = 0xFF141418L,
+                                            size = 54.dp,
+                                            cornerRadius = 0.dp,
+                                            trackId = pick.trackIdHint
+                                        )
+                                    }
+                                }
                                 Text(
-                                    text = title,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
+                                    text = pick.title,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
                                     color = SonoraColors.Alabaster,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
-                                    lineHeight = 15.sp,
+                                    lineHeight = 14.sp,
                                     modifier = Modifier
                                         .weight(1f)
                                         .padding(horizontal = 10.dp)
@@ -268,7 +377,7 @@ fun HomeScreen(
             }
         }
 
-        // Compact Hardware Output Pill (Apple AirPods / Car Audio / Speaker)
+        // Hardware Output Pill
         item {
             HardwareCompactPill(
                 status = deviceStatus,
@@ -278,40 +387,53 @@ fun HomeScreen(
             )
         }
 
-        // Horizontal Shelf: Trending Ad-Free Streams
+        // Horizontal Album Shelf
         item {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    text = if (selectedChip == HomeChip.OFFLINE) "Siap Putar Offline" else "Pilihan Untukmu (Bebas Iklan)",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = SonoraColors.Alabaster,
-                    modifier = Modifier.padding(horizontal = 16.dp)
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (selectedChip == HomeChip.OFFLINE) "Siap Putar Offline" else "Pilihan Untukmu",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = SonoraColors.Alabaster
+                    )
+                    Text(
+                        text = "Bebas Iklan",
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.sp,
+                        color = SonoraColors.StoneMuted
+                    )
+                }
 
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     items(displayTracks.take(12), key = { "shelf_${it.id}" }) { track ->
                         Column(
                             modifier = Modifier
-                                .width(148.dp)
+                                .width(132.dp)
                                 .clickable { onPlayTrack(track, displayTracks) },
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            verticalArrangement = Arrangement.spacedBy(7.dp)
                         ) {
-                            StudioCoverArt(track = track, size = 148.dp, cornerRadius = 8.dp)
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            StudioCoverArt(track = track, size = 132.dp, cornerRadius = 12.dp)
+                            Column(verticalArrangement = Arrangement.spacedBy(1.5.dp)) {
                                 Text(
                                     text = track.title,
-                                    fontSize = 13.sp,
+                                    fontSize = 12.5.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = if (currentTrack?.id == track.id) SonoraColors.SignalCoral else SonoraColors.Alabaster,
+                                    color = if (currentTrack?.id == track.id) SonoraColors.HiResGold else SonoraColors.Alabaster,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = track.artist,
-                                    fontSize = 12.sp,
+                                    fontSize = 11.sp,
                                     color = SonoraColors.StoneMuted,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -323,10 +445,10 @@ fun HomeScreen(
             }
         }
 
-        // Tracklist: Stream & Offline
+        // Tracklist Header
         item {
             Text(
-                text = "Putar Cepat & Unduh Offline",
+                text = "Putar Cepat",
                 style = MaterialTheme.typography.headlineMedium,
                 color = SonoraColors.Alabaster,
                 modifier = Modifier.padding(horizontal = 16.dp)
@@ -373,14 +495,14 @@ fun SearchScreen(
 
     val browseGenres = remember {
         listOf(
-            "Electronic" to 0xFF0D73ECL,
-            "Hip-Hop/Rap" to 0xFFE13300L,
-            "Pop" to 0xFF8D67ABL,
-            "Lo-Fi" to 0xFF1E3264L,
-            "Rock" to 0xFFBA5D07L,
-            "R&B/Soul" to 0xFFDC148CL,
-            "Jazz" to 0xFF477D95L,
-            "Acoustic" to 0xFF148A08L
+            BrowseGenreTile("Electronic", "Electronic", 0xFF171B22L, R.drawable.cover_nocturne),
+            BrowseGenreTile("Hip-Hop", "Hip-Hop/Rap", 0xFF211917L, R.drawable.cover_synth),
+            BrowseGenreTile("Pop", "Pop", 0xFF171E1BL, R.drawable.cover_acoustic),
+            BrowseGenreTile("Lo-Fi", "Lo-Fi", 0xFF161920L, R.drawable.cover_nocturne),
+            BrowseGenreTile("Jazz", "Jazz", 0xFF201B14L, R.drawable.cover_jazz),
+            BrowseGenreTile("Akustik", "Acoustic", 0xFF1B1E17L, R.drawable.cover_acoustic),
+            BrowseGenreTile("R&B/Soul", "R&B/Soul", 0xFF1D181CL, R.drawable.cover_jazz),
+            BrowseGenreTile("Rock", "Rock", 0xFF19191EL, R.drawable.cover_synth)
         )
     }
 
@@ -389,14 +511,27 @@ fun SearchScreen(
             .fillMaxSize()
             .background(SonoraColors.Obsidian),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
-            Text(
-                text = "Cari",
-                style = MaterialTheme.typography.headlineLarge,
-                color = SonoraColors.Alabaster
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Cari",
+                    style = MaterialTheme.typography.headlineLarge,
+                    color = SonoraColors.Alabaster
+                )
+                Text(
+                    text = "TANPA IKLAN",
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.sp,
+                    letterSpacing = 0.8.sp,
+                    color = SonoraColors.StoneMuted
+                )
+            }
         }
 
         item {
@@ -408,10 +543,20 @@ fun SearchScreen(
                     onSearch(it, null)
                 },
                 placeholder = {
-                    Text("Artis, lagu, atau genre bebas iklan...", color = Color(0xFF535353), fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Text(
+                        "Artis, lagu, atau genre...",
+                        color = SonoraColors.StoneDim,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Normal
+                    )
                 },
                 leadingIcon = {
-                    Icon(Icons.Rounded.Search, contentDescription = null, tint = Color(0xFF121212))
+                    Icon(
+                        Icons.Rounded.Search,
+                        contentDescription = null,
+                        tint = SonoraColors.StoneMuted,
+                        modifier = Modifier.size(20.dp)
+                    )
                 },
                 trailingIcon = {
                     if (query.isNotEmpty() || activeGenre != null) {
@@ -420,31 +565,69 @@ fun SearchScreen(
                             activeGenre = null
                             onSearch("", null)
                         }) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Hapus", tint = Color(0xFF121212))
+                            Icon(
+                                Icons.Rounded.Close,
+                                contentDescription = "Hapus",
+                                tint = SonoraColors.StoneMuted,
+                                modifier = Modifier.size(18.dp)
+                            )
                         }
                     }
                 },
                 singleLine = true,
-                shape = RoundedCornerShape(8.dp),
+                shape = RoundedCornerShape(12.dp),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = Color.White,
-                    unfocusedContainerColor = Color.White,
-                    focusedBorderColor = Color.White,
-                    unfocusedBorderColor = Color.White,
-                    focusedTextColor = Color(0xFF121212),
-                    unfocusedTextColor = Color(0xFF121212),
-                    cursorColor = Color(0xFF121212)
+                    focusedContainerColor = SonoraColors.SurfaceDark,
+                    unfocusedContainerColor = SonoraColors.SurfaceDark,
+                    focusedBorderColor = SonoraColors.Alabaster.copy(alpha = 0.35f),
+                    unfocusedBorderColor = SonoraColors.Hairline,
+                    focusedTextColor = SonoraColors.Alabaster,
+                    unfocusedTextColor = SonoraColors.Alabaster,
+                    cursorColor = SonoraColors.Alabaster
                 ),
                 modifier = Modifier.fillMaxWidth()
             )
         }
 
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(
+                    "ALL" to "Semua",
+                    "AUDIUS" to "Audius",
+                    "YOUTUBE" to "YouTube"
+                ).forEach { (key, label) ->
+                    val selected = searchSourceFilter == key
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(99.dp))
+                            .background(if (selected) SonoraColors.Alabaster else SonoraColors.SurfaceDark)
+                            .border(
+                                width = 1.dp,
+                                color = if (selected) SonoraColors.Alabaster else SonoraColors.HairlineSoft,
+                                shape = RoundedCornerShape(99.dp)
+                            )
+                            .clickable { searchSourceFilter = key }
+                            .padding(horizontal = 13.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = label,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (selected) SonoraColors.Obsidian else SonoraColors.StoneMuted
+                        )
+                    }
+                }
+            }
+        }
+
         if (query.isBlank() && activeGenre == null) {
             item {
                 Text(
-                    text = "Jelajahi Semua",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = SonoraColors.Alabaster
+                    text = "JELAJAHI",
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.5.sp,
+                    letterSpacing = 1.sp,
+                    color = SonoraColors.StoneMuted
                 )
             }
 
@@ -455,24 +638,39 @@ fun SearchScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            pair.forEach { (genre, hex) ->
+                            pair.forEach { genre ->
                                 Box(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(88.dp)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(Color(hex))
+                                        .height(82.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(Color(genre.bgHex))
+                                        .border(1.dp, SonoraColors.HairlineSoft, RoundedCornerShape(14.dp))
                                         .clickable {
-                                            activeGenre = genre
-                                            onSearch("", genre)
+                                            activeGenre = genre.name
+                                            onSearch("", genre.apiQuery)
                                         }
-                                        .padding(14.dp)
                                 ) {
                                     Text(
-                                        text = genre,
-                                        fontSize = 15.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color.White
+                                        text = genre.name,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = SonoraColors.Alabaster,
+                                        modifier = Modifier
+                                            .align(Alignment.TopStart)
+                                            .padding(14.dp)
+                                    )
+                                    Image(
+                                        painter = painterResource(id = genre.coverRes),
+                                        contentDescription = null,
+                                        contentScale = ContentScale.Crop,
+                                        alpha = 0.62f,
+                                        modifier = Modifier
+                                            .size(56.dp)
+                                            .align(Alignment.BottomEnd)
+                                            .offset(x = 10.dp, y = 10.dp)
+                                            .rotate(14f)
+                                            .clip(RoundedCornerShape(8.dp))
                                     )
                                 }
                             }
@@ -482,48 +680,31 @@ fun SearchScreen(
             }
         } else {
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = activeGenre?.let { "Genre: $it" } ?: "Hasil untuk \"$query\"",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = SonoraColors.Alabaster
-                        )
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (isSearching) {
-                                CircularProgressIndicator(modifier = Modifier.size(18.dp), color = SonoraColors.SignalCoral, strokeWidth = 2.dp)
-                            }
-                            if (searchResults.any { !it.isOfflineAvailable }) {
-                                TextButton(onClick = { onDownloadAll(searchResults) }) {
-                                    Text("Unduh Semua", color = SonoraColors.SignalCoral, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                }
-                            }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = activeGenre?.let { "Genre: $it" } ?: "Hasil \"$query\"",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = SonoraColors.Alabaster
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (isSearching) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                color = SonoraColors.Alabaster,
+                                strokeWidth = 1.8.dp
+                            )
                         }
-                    }
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(
-                            "ALL" to "Semua",
-                            "AUDIUS" to "Audius (Bebas Blokir)",
-                            "YOUTUBE" to "YouTube"
-                        ).forEach { (key, label) ->
-                            val selected = searchSourceFilter == key
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(20.dp))
-                                    .background(if (selected) SonoraColors.SignalCoral else SonoraColors.SurfaceElevated)
-                                    .clickable { searchSourceFilter = key }
-                                    .padding(horizontal = 12.dp, vertical = 6.dp)
-                            ) {
+                        if (searchResults.any { !it.isOfflineAvailable }) {
+                            TextButton(onClick = { onDownloadAll(searchResults) }) {
                                 Text(
-                                    text = label,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (selected) Color.Black else SonoraColors.Alabaster
+                                    "Unduh Semua",
+                                    color = SonoraColors.HiResGold,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
                                 )
                             }
                         }
@@ -566,7 +747,7 @@ fun SearchScreen(
             }
         }
 
-        item { Spacer(modifier = Modifier.height(16.dp)) }
+        item { Spacer(modifier = Modifier.height(12.dp)) }
     }
 }
 
@@ -623,7 +804,11 @@ fun LibraryScreen(
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { openedPlaylistId = null }) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Kembali", tint = SonoraColors.Alabaster)
+                        Icon(
+                            Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Kembali",
+                            tint = SonoraColors.Alabaster
+                        )
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
@@ -637,7 +822,11 @@ fun LibraryScreen(
                     }
                     if (plTracks.isNotEmpty()) {
                         IconButton(onClick = { onPlayTrack(plTracks.first(), plTracks) }) {
-                            Icon(Icons.Rounded.PlayArrow, contentDescription = "Putar semua", tint = SonoraColors.SignalCoral)
+                            Icon(
+                                Icons.Rounded.PlayArrow,
+                                contentDescription = "Putar semua",
+                                tint = SonoraColors.Alabaster
+                            )
                         }
                     }
                 }
@@ -665,7 +854,7 @@ fun LibraryScreen(
                     )
                 }
             }
-            item { Spacer(modifier = Modifier.height(16.dp)) }
+            item { Spacer(modifier = Modifier.height(14.dp)) }
         }
         return
     }
@@ -701,11 +890,11 @@ fun LibraryScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Koleksi Kamu",
+                    text = "Koleksi",
                     style = MaterialTheme.typography.headlineLarge,
                     color = SonoraColors.Alabaster
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     IconButton(onClick = { showSettings = true }) {
                         Icon(Icons.Rounded.Settings, contentDescription = "Pengaturan", tint = SonoraColors.Alabaster)
                     }
@@ -740,8 +929,13 @@ fun LibraryScreen(
                     val selected = filter == f
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(if (selected) SonoraColors.SignalCoral else SonoraColors.SurfaceElevated)
+                            .clip(RoundedCornerShape(99.dp))
+                            .background(if (selected) SonoraColors.Alabaster else SonoraColors.SurfaceDark)
+                            .border(
+                                width = 1.dp,
+                                color = if (selected) SonoraColors.Alabaster else SonoraColors.HairlineSoft,
+                                shape = RoundedCornerShape(99.dp)
+                            )
                             .clickable { filter = f }
                             .padding(horizontal = 14.dp, vertical = 7.dp)
                     ) {
@@ -749,29 +943,45 @@ fun LibraryScreen(
                             text = label,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = if (selected) Color.Black else SonoraColors.Alabaster
+                            color = if (selected) SonoraColors.Obsidian else SonoraColors.StoneMuted
                         )
                     }
                 }
             }
         }
 
+        // Pengaturan Audio Card
         item {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(14.dp))
                     .background(SonoraColors.SurfaceDark)
+                    .border(1.dp, SonoraColors.HairlineSoft, RoundedCornerShape(14.dp))
                     .clickable { showSettings = true }
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .padding(horizontal = 13.dp, vertical = 11.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Rounded.Settings, contentDescription = null, tint = SonoraColors.SignalCoral)
-                Spacer(modifier = Modifier.size(10.dp))
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color.White.copy(alpha = 0.06f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Rounded.Settings,
+                        contentDescription = null,
+                        tint = SonoraColors.Alabaster,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.size(11.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Pengaturan Audio",
                         color = SonoraColors.Alabaster,
+                        fontSize = 13.5.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                     val dq = if (downloadQuality == "max") "Maks" else "${downloadQuality}k"
@@ -782,11 +992,12 @@ fun LibraryScreen(
                     }
                     Text(
                         text = "Download $dq • Stream $sq • ${if (downloadWifiOnly) "Wi-Fi only" else "Wi-Fi + Data"}",
-                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.sp,
                         color = SonoraColors.StoneMuted
                     )
                 }
-                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = SonoraColors.StoneMuted)
+                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = SonoraColors.StoneDim)
             }
         }
 
@@ -794,27 +1005,37 @@ fun LibraryScreen(
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Playlist (${playlists.size})",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = SonoraColors.Alabaster
+                        text = "PLAYLIST (${playlists.size})",
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.5.sp,
+                        letterSpacing = 0.9.sp,
+                        color = SonoraColors.StoneMuted
                     )
                     playlists.forEach { pl ->
-                        val plTracks = playlistTracks[pl.id] ?: pl.trackIds.mapNotNull { id -> tracks.firstOrNull { it.id == id } }
+                        val plTracks = playlistTracks[pl.id]
+                            ?: pl.trackIds.mapNotNull { id -> tracks.firstOrNull { it.id == id } }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(RoundedCornerShape(12.dp))
                                 .background(SonoraColors.SurfaceDark)
+                                .border(1.dp, SonoraColors.HairlineSoft, RoundedCornerShape(12.dp))
                                 .clickable { openedPlaylistId = pl.id }
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Rounded.QueueMusic, contentDescription = null, tint = SonoraColors.SignalCoral)
-                            Spacer(modifier = Modifier.size(10.dp))
+                            Icon(
+                                Icons.Rounded.QueueMusic,
+                                contentDescription = null,
+                                tint = SonoraColors.HiResGold,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.size(11.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = pl.name,
                                     color = SonoraColors.Alabaster,
+                                    fontSize = 13.5.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -825,7 +1046,11 @@ fun LibraryScreen(
                                     color = SonoraColors.StoneMuted
                                 )
                             }
-                            Icon(Icons.Rounded.PlayArrow, contentDescription = "Putar playlist", tint = SonoraColors.Alabaster)
+                            Icon(
+                                Icons.Rounded.PlayArrow,
+                                contentDescription = "Putar playlist",
+                                tint = SonoraColors.Alabaster
+                            )
                         }
                     }
                 }
@@ -837,13 +1062,18 @@ fun LibraryScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(14.dp))
                         .background(SonoraColors.SurfaceDark)
+                        .border(1.dp, SonoraColors.HairlineSoft, RoundedCornerShape(14.dp))
                         .padding(20.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("Belum ada lagu di kategori ini", style = MaterialTheme.typography.titleMedium, color = SonoraColors.Alabaster)
+                    Text(
+                        "Belum ada lagu di kategori ini",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = SonoraColors.Alabaster
+                    )
                     Text(
                         text = "Tekan ikon folder di pojok kanan atas untuk memindai file FLAC/WAV/MP3 di HP.",
                         fontSize = 12.sp,
@@ -867,20 +1097,41 @@ fun LibraryScreen(
             }
         }
 
-        item { Spacer(modifier = Modifier.height(16.dp)) }
+        item { Spacer(modifier = Modifier.height(12.dp)) }
     }
 
     if (showCreatePlaylist) {
         var name by remember { mutableStateOf("") }
         var desc by remember { mutableStateOf("") }
+        val fieldColors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = SonoraColors.Alabaster.copy(alpha = 0.45f),
+            unfocusedBorderColor = SonoraColors.Hairline,
+            focusedTextColor = SonoraColors.Alabaster,
+            unfocusedTextColor = SonoraColors.Alabaster,
+            focusedLabelColor = SonoraColors.Alabaster,
+            unfocusedLabelColor = SonoraColors.StoneMuted,
+            cursorColor = SonoraColors.Alabaster
+        )
         AlertDialog(
             onDismissRequest = { showCreatePlaylist = false },
             containerColor = SonoraColors.SurfaceElevated,
             title = { Text("Buat Playlist Baru", color = SonoraColors.Alabaster, fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Nama Playlist") }, singleLine = true)
-                    OutlinedTextField(value = desc, onValueChange = { desc = it }, label = { Text("Deskripsi") }, singleLine = true)
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        label = { Text("Nama Playlist") },
+                        singleLine = true,
+                        colors = fieldColors
+                    )
+                    OutlinedTextField(
+                        value = desc,
+                        onValueChange = { desc = it },
+                        label = { Text("Deskripsi") },
+                        singleLine = true,
+                        colors = fieldColors
+                    )
                 }
             },
             confirmButton = {
@@ -891,7 +1142,10 @@ fun LibraryScreen(
                             showCreatePlaylist = false
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = SonoraColors.SignalCoral, contentColor = Color.Black)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = SonoraColors.Alabaster,
+                        contentColor = SonoraColors.Obsidian
+                    )
                 ) {
                     Text("Simpan", fontWeight = FontWeight.Bold)
                 }
@@ -920,12 +1174,18 @@ fun LibraryScreen(
                             val sel = downloadQuality == key
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .background(if (sel) SonoraColors.SignalCoral else SonoraColors.SurfaceDark)
+                                    .clip(RoundedCornerShape(99.dp))
+                                    .background(if (sel) SonoraColors.Alabaster else SonoraColors.SurfaceDark)
+                                    .border(1.dp, if (sel) SonoraColors.Alabaster else SonoraColors.HairlineSoft, RoundedCornerShape(99.dp))
                                     .clickable { onSetDownloadQuality(key) }
                                     .padding(horizontal = 10.dp, vertical = 6.dp)
                             ) {
-                                Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (sel) Color.Black else SonoraColors.Alabaster)
+                                Text(
+                                    label,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (sel) SonoraColors.Obsidian else SonoraColors.StoneMuted
+                                )
                             }
                         }
                     }
@@ -936,12 +1196,18 @@ fun LibraryScreen(
                             val sel = streamQuality == key
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .background(if (sel) SonoraColors.SignalCoral else SonoraColors.SurfaceDark)
+                                    .clip(RoundedCornerShape(99.dp))
+                                    .background(if (sel) SonoraColors.Alabaster else SonoraColors.SurfaceDark)
+                                    .border(1.dp, if (sel) SonoraColors.Alabaster else SonoraColors.HairlineSoft, RoundedCornerShape(99.dp))
                                     .clickable { onSetStreamQuality(key) }
-                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                                    .padding(horizontal = 9.dp, vertical = 6.dp)
                             ) {
-                                Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (sel) Color.Black else SonoraColors.Alabaster)
+                                Text(
+                                    label,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (sel) SonoraColors.Obsidian else SonoraColors.StoneMuted
+                                )
                             }
                         }
                     }
@@ -956,12 +1222,24 @@ fun LibraryScreen(
                             color = SonoraColors.Alabaster,
                             modifier = Modifier.weight(1f)
                         )
-                        Switch(checked = downloadWifiOnly, onCheckedChange = { onSetDownloadWifiOnly(it) })
+                        Switch(
+                            checked = downloadWifiOnly,
+                            onCheckedChange = { onSetDownloadWifiOnly(it) },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = SonoraColors.Obsidian,
+                                checkedTrackColor = SonoraColors.Alabaster,
+                                uncheckedThumbColor = SonoraColors.StoneMuted,
+                                uncheckedTrackColor = SonoraColors.SurfaceDark,
+                                uncheckedBorderColor = SonoraColors.Hairline
+                            )
+                        )
                     }
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showSettings = false }) { Text("Tutup") }
+                TextButton(onClick = { showSettings = false }) {
+                    Text("Tutup", color = SonoraColors.Alabaster, fontWeight = FontWeight.SemiBold)
+                }
             }
         )
     }
