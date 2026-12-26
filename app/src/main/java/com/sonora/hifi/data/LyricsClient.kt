@@ -1,19 +1,29 @@
 package com.sonora.hifi.data
 
+import com.sonora.hifi.model.LyricLine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
+import org.json.JSONObject
 import java.net.URLEncoder
-import com.sonora.hifi.model.LyricLine
 import java.util.concurrent.TimeUnit
 
 /**
- * Fetches lyrics from LRCLIB (lrclib.net, free & no auth) for tracks that don't carry
- * embedded lyrics (YouTube Music search results). Prefers timestamped LRC (synced) lyrics.
+ * Lyrics lookup for tracks without embedded lyrics (YouTube Music).
+ *
+ * Primary  : LRCLIB (lrclib.net) — synced LRC preferred, validated against title/artist/duration
+ *            so we never attach another song's lyrics.
+ * Fallback : lyrics.ovh (plain lyrics) when LRCLIB has nothing.
  */
 class LyricsClient {
+
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(4, TimeUnit.SECONDS)
+        .readTimeout(6, TimeUnit.SECONDS)
+        .callTimeout(10, TimeUnit.SECONDS)
+        .build()
 
     private val lrcTag = Regex("\\[(\\d{1,3}):(\\d{1,2})(?:[.:](\\d{1,3}))?]")
 
@@ -41,62 +51,146 @@ class LyricsClient {
         return out.sortedBy { it.timeMs }
     }
 
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(4, TimeUnit.SECONDS)
-        .readTimeout(6, TimeUnit.SECONDS)
-        .callTimeout(10, TimeUnit.SECONDS)
-        .build()
+    // ---------- normalisation & validation ----------
+
+    private val noise = Regex(
+        """(?i)(\(|\[)\s*(official|lyric|audio|video|mv|music video|visualizer|hd|hq|4k|remaster\w*|live|acoustic|cover|full song|with lyrics|terjemahan).*?(\)|])"""
+    )
+    private val featRe = Regex("""(?i)\b(feat\.?|ft\.?|featuring)\s+[^,|(\[]+""")
+    private val nonAlnum = Regex("""[^a-z0-9\s]""")
+    private val spaces = Regex("""\s+""")
+
+    private fun norm(s: String): String = s.lowercase()
+        .replace(noise, " ")
+        .replace(featRe, " ")
+        .replace(nonAlnum, " ")
+        .replace(spaces, " ")
+        .trim()
+
+    private fun cleanTitle(t: String): String {
+        var s = t
+        // "Artist - Title" / "Title | Artist" style YouTube titles
+        if (s.contains(" - ")) s = s.substringAfter(" - ")
+        if (s.contains(" | ")) s = s.substringBefore(" | ")
+        return s.trim()
+    }
+
+    private fun cleanArtist(a: String): String =
+        a.substringBefore(",").substringBefore("&").substringBefore(" x ").trim()
+
+    private fun titleMatches(ourTitle: String, candidate: String): Boolean {
+        val a = norm(ourTitle)
+        val b = norm(candidate)
+        if (a.isBlank() || b.isBlank()) return false
+        if (a == b) return true
+        if (b.contains(a) || a.contains(b)) return true
+        // token overlap (>= 2/3 of tokens)
+        val at = a.split(" ").filter { it.length > 2 }
+        val bt = b.split(" ").toSet()
+        if (at.isEmpty()) return false
+        val hit = at.count { it in bt }
+        return hit >= kotlin.math.ceil(at.size * 0.66).toInt()
+    }
+
+    private fun artistMatches(ourArtist: String, candidate: String): Boolean {
+        val a = norm(cleanArtist(ourArtist))
+        val b = norm(candidate)
+        if (a.isBlank() || b.isBlank()) return false
+        val at = a.split(" ").filter { it.length > 1 }
+        val bt = b.split(" ").toSet()
+        if (at.isEmpty()) return false
+        return at.any { it in bt } || b.contains(a)
+    }
+
+    private fun getJson(url: String): String? = try {
+        val req = Request.Builder()
+            .url(url)
+            .header("User-Agent", "SonoraHiFi/1.1 (Android)")
+            .header("Accept", "application/json")
+            .build()
+        client.newCall(req).execute().use { resp -> if (resp.isSuccessful) resp.body?.string() else null }
+    } catch (_: Throwable) {
+        null
+    }
+
+    private fun fromLrclibItem(item: JSONObject): List<LyricLine>? {
+        val synced = item.optString("syncedLyrics").trim()
+        if (synced.isNotBlank()) {
+            val parsed = parseLrc(synced)
+            if (parsed.isNotEmpty()) return parsed
+        }
+        val plain = item.optString("plainLyrics").trim()
+        if (plain.isNotBlank()) {
+            return plain.lines().map { it.trim() }.filter { it.isNotEmpty() }.take(150)
+                .map { LyricLine(-1L, it) }
+        }
+        return null
+    }
 
     suspend fun fetchLyrics(title: String, artist: String, durationMs: Long): List<LyricLine> =
         withContext(Dispatchers.IO) {
-            val cleanTitle = title.substringBefore("(").substringBefore("[").substringBefore("|").trim()
-            val cleanArtist = artist.substringBefore(",").substringBefore("&").substringBefore("feat").trim()
-            if (cleanTitle.isBlank()) return@withContext emptyList()
+            val t = cleanTitle(title)
+            val a = cleanArtist(artist)
+            if (t.isBlank()) return@withContext emptyList()
 
-            val query = URLEncoder.encode("$cleanTitle $cleanArtist".trim(), "UTF-8")
-            val url = "https://lrclib.net/api/search?q=$query"
-            try {
-                val req = Request.Builder()
-                    .url(url)
-                    .header("User-Agent", "SonoraHiFi/1.0 (Android)")
-                    .header("Accept", "application/json")
-                    .build()
-                client.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) return@withContext emptyList()
-                    val body = resp.body?.string().orEmpty()
-                    if (body.isBlank()) return@withContext emptyList()
-                    val arr: JSONArray = JSONArray(body)
-                    if (arr.length() == 0) return@withContext emptyList()
+            // 1) LRCLIB search, validated by title + artist + duration (±6s)
+            val durationSec = durationMs / 1000.0
+            val q = URLEncoder.encode("$t $a".trim(), "UTF-8")
+            val body = getJson("https://lrclib.net/api/search?q=$q")
 
-                    val durationSec = durationMs / 1000.0
-                    var bestSynced: List<LyricLine>? = null
-                    var bestPlain: List<LyricLine>? = null
-                    var scoreSynced = Double.MAX_VALUE
-                    var scorePlain = Double.MAX_VALUE
+            if (!body.isNullOrBlank()) {
+                try {
+                    val arr = JSONArray(body)
+                    var best: List<LyricLine>? = null
+                    var bestScore = Double.MAX_VALUE
                     for (i in 0 until arr.length()) {
                         val item = arr.optJSONObject(i) ?: continue
-                        val d = item.optDouble("duration", -1.0)
-                        val score = if (d > 0 && durationSec > 0) kotlin.math.abs(d - durationSec) else 5.0
-                        val synced = item.optString("syncedLyrics").trim()
-                        if (synced.isNotBlank() && score < scoreSynced) {
-                            val parsed = parseLrc(synced)
-                            if (parsed.isNotEmpty()) {
-                                bestSynced = parsed
-                                scoreSynced = score
-                            }
+                        if (item.optBoolean("instrumental", false)) continue
+                        val candTitle = item.optString("trackName")
+                        val candArtist = item.optString("artistName")
+                        val candDuration = item.optDouble("duration", -1.0)
+
+                        if (!titleMatches(t, candTitle)) continue
+                        val artistOk = artistMatches(a, candArtist)
+                        val durOk = if (candDuration > 0 && durationSec > 0) {
+                            kotlin.math.abs(candDuration - durationSec) <= 6.0
+                        } else false
+
+                        // Hanya terima yang judul+artis cocok, atau judul persis + durasi cocok
+                        val titleExact = norm(t) == norm(candTitle)
+                        val acceptable = (artistOk && durOk) || (titleExact && durOk) || (artistOk && titleExact)
+                        if (!acceptable) continue
+
+                        var score = 0.0
+                        if (candDuration > 0 && durationSec > 0) score += kotlin.math.abs(candDuration - durationSec)
+                        if (!artistOk) score += 20.0
+                        val lyr = fromLrclibItem(item) ?: continue
+                        val syncedBonus = if (lyr.firstOrNull()?.timeMs ?: -1L >= 0L) -5.0 else 0.0
+                        score += syncedBonus
+                        if (score < bestScore) {
+                            bestScore = score
+                            best = lyr
                         }
-                        val plain = item.optString("plainLyrics").trim()
-                        if (plain.isNotBlank() && score < scorePlain) {
-                            bestPlain = plain.lines().map { it.trim() }.filter { it.isNotEmpty() }.take(120)
-                                .map { LyricLine(-1L, it) }
-                            scorePlain = score
-                        }
-                        if (scoreSynced <= 2.0) break
                     }
-                    bestSynced ?: bestPlain ?: emptyList()
+                    if (best != null && bestScore < 25.0) return@withContext best
+                } catch (_: Throwable) {
+                }
+            }
+
+            // 2) Fallback: lyrics.ovh (plain)
+            val ovh = try {
+                val url = "https://api.lyrics.ovh/v1/${URLEncoder.encode(a, "UTF-8")}/${URLEncoder.encode(t, "UTF-8")}"
+                val b = getJson(url)
+                if (b.isNullOrBlank()) null else {
+                    val lyrics = JSONObject(b).optString("lyrics").trim()
+                    if (lyrics.isBlank()) null else {
+                        lyrics.lines().map { it.trim() }.filter { it.isNotEmpty() }.take(150)
+                            .map { LyricLine(-1L, it) }
+                    }
                 }
             } catch (_: Throwable) {
-                emptyList()
+                null
             }
+            ovh ?: emptyList()
         }
 }
