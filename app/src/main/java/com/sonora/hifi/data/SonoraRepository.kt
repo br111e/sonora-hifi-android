@@ -7,9 +7,13 @@ import com.sonora.hifi.model.PersistedStore
 import com.sonora.hifi.model.Playlist
 import com.sonora.hifi.model.Track
 import com.sonora.hifi.model.TrackSourceType
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -26,7 +30,11 @@ class SonoraRepository(private val context: Context) {
     private val streamClient = AdFreeStreamClient()
     val downloadManager = OfflineDownloadManager(context)
 
-    private var persisted = loadStore()
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val saveExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
+
+    @Volatile
+    private var persisted = PersistedStore()
 
     // Semua lagu sekarang dari YouTube / file lokal — tidak ada lagi track demo bawaan APK.
     private val demoTracks: List<Track> = emptyList()
@@ -86,6 +94,12 @@ class SonoraRepository(private val context: Context) {
     val downloadWifiOnly: StateFlow<Boolean> = _downloadWifiOnly.asStateFlow()
 
     init {
+        // Cold start: load store di background (jangan parse JSON 400 track di main thread).
+        ioScope.launch { applyLoadedStore(loadStore()) }
+    }
+
+    private fun applyLoadedStore(loaded: PersistedStore) {
+        persisted = loaded
         // Bersihkan playlist auto-curated yang sempat dibuat API v1.1.3
         val withoutAuto = persisted.playlists.filterNot { it.id.startsWith("pl_curated_") }
         if (withoutAuto.size != persisted.playlists.size) {
@@ -95,9 +109,7 @@ class SonoraRepository(private val context: Context) {
         // Migrasi nama preset lama (v1.0.13 sempat menamai "Dolby Atmos") -> "Wide Stage"
         if (persisted.eqState.presetName == "Dolby Atmos") {
             val wide = com.sonora.hifi.model.EqPresets.PRESETS["Wide Stage"] ?: emptyList()
-            val migrated = persisted.eqState.copy(presetName = "Wide Stage", bandGainsDb = wide)
-            persisted = persisted.copy(eqState = migrated)
-            _eqState.value = migrated
+            persisted = persisted.copy(eqState = persisted.eqState.copy(presetName = "Wide Stage", bandGainsDb = wide))
             saveStore()
         }
         QualitySettings.downloadKbps = QualitySettings.kbpsFor(persisted.downloadQuality)
@@ -120,6 +132,12 @@ class SonoraRepository(private val context: Context) {
             )
             saveStore()
         }
+        _eqState.value = persisted.eqState
+        _navidromeConfig.value = persisted.navidromeConfig
+        _downloadQuality.value = persisted.downloadQuality
+        _streamQuality.value = persisted.streamQuality
+        _downloadWifiOnly.value = persisted.downloadWifiOnly
+        liveStreamTracks = persisted.cachedStreamTracks
         registerTracks(persisted.savedTracks)
         _likedIds.value = persisted.likedTrackIds.toSet()
         rebuildPlaylists()
@@ -139,9 +157,12 @@ class SonoraRepository(private val context: Context) {
     }
 
     private fun saveStore() {
-        try {
-            storeFile.writeText(json.encodeToString(persisted))
-        } catch (_: Throwable) {
+        val snapshot = persisted
+        saveExecutor.execute {
+            try {
+                storeFile.writeText(json.encodeToString(snapshot))
+            } catch (_: Throwable) {
+            }
         }
     }
 
