@@ -253,9 +253,16 @@ class SonoraRepository(private val context: Context) {
     suspend fun resolvePlayableTrack(track: Track): Track {
         if (track.sourceType == TrackSourceType.PIPED_STREAM && track.localOfflinePath == null) {
             val vid = track.uri.removePrefix("piped://")
-            val resolved = streamClient.resolvePipedStreamUri(persisted.navidromeConfig.pipedInstanceUrl, vid)
-            if (!resolved.isNullOrBlank()) {
-                return track.copy(uri = resolved, streamUrl = resolved)
+            val stream = streamClient.resolveYouTubeAudio(persisted.navidromeConfig.pipedInstanceUrl, vid)
+            if (stream != null) {
+                return track.copy(
+                    uri = stream.url,
+                    streamUrl = stream.url,
+                    codec = stream.codec,
+                    bitrateKbps = stream.bitrateKbps,
+                    sampleRateHz = stream.sampleRateHz,
+                    bitDepth = stream.bitDepth
+                )
             }
         }
         return track

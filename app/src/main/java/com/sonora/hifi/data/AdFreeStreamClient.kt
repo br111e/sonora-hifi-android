@@ -30,6 +30,7 @@ class AdFreeStreamClient {
 
     private val appName = "SonoraHiFi"
     private val baseApi = "https://api.audius.co/v1"
+    private val ytClient = YouTubeMusicClient()
 
     private val genreAccents = mapOf(
         "electronic" to 0xFF1DB954L,
@@ -53,8 +54,9 @@ class AdFreeStreamClient {
         withContext(Dispatchers.IO) {
             val results = mutableListOf<Track>()
 
-            if (pipedBaseUrl.isNotBlank() && query.isNotBlank()) {
-                results += searchPiped(pipedBaseUrl, query)
+            // YouTube Music (ad-free) selalu dicari saat ada query — customBase opsional.
+            if (query.isNotBlank()) {
+                results += ytClient.search(query, pipedBaseUrl)
             }
 
             val audiusUrl = if (!genre.isNullOrBlank()) {
@@ -68,36 +70,12 @@ class AdFreeStreamClient {
             results.distinctBy { it.id }
         }
 
+    /** Resolve detail stream tertinggi (bitrate + codec asli) untuk video YouTube. */
+    suspend fun resolveYouTubeAudio(pipedBaseUrl: String, videoId: String): YtAudioStream? =
+        ytClient.resolveAudio(videoId, pipedBaseUrl)
+
     suspend fun resolvePipedStreamUri(pipedBaseUrl: String, videoId: String): String? =
-        withContext(Dispatchers.IO) {
-            if (pipedBaseUrl.isBlank()) return@withContext null
-            val base = pipedBaseUrl.trim().trimEnd('/')
-            try {
-                val req = Request.Builder()
-                    .url("$base/streams/$videoId")
-                    .header("User-Agent", "SonoraHiFi/1.0")
-                    .build()
-                client.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) return@withContext null
-                    val json = JSONObject(resp.body?.string().orEmpty())
-                    val streams = json.optJSONArray("audioStreams") ?: return@withContext null
-                    var bestUrl: String? = null
-                    var bestBitrate = -1
-                    for (i in 0 until streams.length()) {
-                        val s = streams.optJSONObject(i) ?: continue
-                        val url = s.optString("url")
-                        val br = s.optInt("bitrate", 0)
-                        if (url.isNotBlank() && br > bestBitrate) {
-                            bestBitrate = br
-                            bestUrl = url
-                        }
-                    }
-                    bestUrl
-                }
-            } catch (_: Throwable) {
-                null
-            }
-        }
+        ytClient.resolveAudio(videoId, pipedBaseUrl)?.url
 
     private fun searchPiped(pipedBaseUrl: String, query: String): List<Track> {
         val base = pipedBaseUrl.trim().trimEnd('/')

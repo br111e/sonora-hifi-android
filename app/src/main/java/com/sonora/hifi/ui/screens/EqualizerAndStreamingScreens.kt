@@ -379,7 +379,7 @@ fun StreamSourcesSheet(
             ) {
                 Text("YouTube Music Bebas Iklan (Piped API)", style = MaterialTheme.typography.titleMedium, color = SonoraColors.Alabaster)
                 Text(
-                    text = "Secara bawaan tab Cari memutar katalog Audius bebas iklan. Jika ingin mencari & memutar dari YouTube bebas iklan, masukkan URL instance Piped API milikmu.",
+                    text = "YouTube Music bebas iklan sudah aktif otomatis (instance Piped & Invidious publik, fallback bergantian) — tidak perlu mengisi URL. Kolom di bawah hanya untuk instance Piped kustom.",
                     fontSize = 12.sp,
                     color = SonoraColors.StoneMuted
                 )
