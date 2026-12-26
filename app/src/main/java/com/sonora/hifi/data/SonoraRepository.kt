@@ -54,10 +54,10 @@ class SonoraRepository(private val context: Context) {
     private fun registerTracks(list: List<Track>) {
         list.forEach { catalog[it.id] = it }
         if (catalog.size > 600) {
-            val keep = catalog.keys.toList().takeLast(400)
-            val trimmed = keep.associateWith { catalog.getValue(it) }
+            val keepIds = (persisted.playlists.flatMap { it.trackIds } + catalog.keys.toList().takeLast(400)).toSet()
+            val keep = catalog.filterKeys { it in keepIds }
             catalog.clear()
-            catalog.putAll(trimmed)
+            catalog.putAll(keep)
         }
     }
 
@@ -86,6 +86,12 @@ class SonoraRepository(private val context: Context) {
     val downloadWifiOnly: StateFlow<Boolean> = _downloadWifiOnly.asStateFlow()
 
     init {
+        // Bersihkan playlist auto-curated yang sempat dibuat API v1.1.3
+        val withoutAuto = persisted.playlists.filterNot { it.id.startsWith("pl_curated_") }
+        if (withoutAuto.size != persisted.playlists.size) {
+            persisted = persisted.copy(playlists = withoutAuto)
+            saveStore()
+        }
         // Migrasi nama preset lama (v1.0.13 sempat menamai "Dolby Atmos") -> "Wide Stage"
         if (persisted.eqState.presetName == "Dolby Atmos") {
             val wide = com.sonora.hifi.model.EqPresets.PRESETS["Wide Stage"] ?: emptyList()
@@ -185,39 +191,7 @@ class SonoraRepository(private val context: Context) {
         return bundle.trendingTracks.size
     }
 
-    private val curatedSpecs = listOf(
-        Triple("pl_curated_master", "Master Collection", "hits indonesia"),
-        Triple("pl_curated_night", "Night Drive", "night drive"),
-        Triple("pl_curated_akustik", "Pagi Akustik", "akustik pagi"),
-        Triple("pl_curated_jazz", "Late Night Jazz", "late night jazz")
-    )
-
-    /** Bikin curated playlist bawaan (isi dari YouTube) biar grid Beranda penuh kayak mockup. */
-    suspend fun ensureCuratedPlaylists() {
-        val missing = curatedSpecs.filter { spec -> persisted.playlists.none { it.id == spec.first } }
-        if (missing.isEmpty()) return
-        val added = mutableListOf<Playlist>()
-        for ((id, name, query) in missing) {
-            val tracks = runCatching {
-                streamClient.searchTracks(query, null, persisted.navidromeConfig.pipedInstanceUrl)
-            }.getOrNull().orEmpty().filter { it.sourceType == TrackSourceType.PIPED_STREAM }
-            if (tracks.isEmpty()) continue
-            registerTracks(tracks)
-            persistTracks(tracks.take(15))
-            added += Playlist(
-                id = id,
-                name = name,
-                description = "Kurasi otomatis dari YouTube — $query",
-                trackIds = tracks.take(15).map { it.id },
-                accentHex = 0xFFCBB384L
-            )
-        }
-        if (added.isNotEmpty()) {
-            persisted = persisted.copy(playlists = persisted.playlists + added)
-            saveStore()
-            rebuildPlaylists()
-        }
-    }
+    // (curated auto-playlist dihapus — user tidak mau playlist buatan sendiri selain miliknya)
 
     suspend fun relatedTracks(videoId: String, limit: Int = 25): List<Track> =
         streamClient.relatedTracks(videoId, limit)
@@ -408,6 +382,9 @@ class SonoraRepository(private val context: Context) {
         registerTracks(listOf(track))
         saveStore()
     }
+
+    fun isPlaylistQueue(ids: List<String>): Boolean =
+        (persisted.playlists + remotePlaylists).any { pl -> pl.trackIds.isNotEmpty() && pl.trackIds == ids }
 
     private fun persistTracks(list: List<Track>) {
         if (list.isEmpty()) return

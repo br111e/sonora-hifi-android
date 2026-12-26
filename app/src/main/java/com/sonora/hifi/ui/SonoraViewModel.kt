@@ -194,7 +194,6 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
     private fun loadInitialAdFreeStreams() {
         viewModelScope.launch {
             val count = repo.refreshAdFreeDiscovery()
-            runCatching { repo.ensureCuratedPlaylists() }
             if (_currentTrack.value == null && count > 0) {
                 _currentTrack.value = tracks.value.firstOrNull()
             }
@@ -336,8 +335,7 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
             }.ifEmpty { listOf(resolvedSelected) }
 
             activeQueue = filteredQueue.map { if (it.id == resolvedSelected.id) resolvedSelected else it }
-            val qIds = activeQueue.map { it.id }
-            queueIsPlaylist = repo.playlistTracks.value.values.any { pl -> pl.isNotEmpty() && pl.map { it.id } == qIds }
+            queueIsPlaylist = repo.isPlaylistQueue(activeQueue.map { it.id })
 
             _currentTrack.value = resolvedSelected
             repo.setLastTrack(resolvedSelected)
