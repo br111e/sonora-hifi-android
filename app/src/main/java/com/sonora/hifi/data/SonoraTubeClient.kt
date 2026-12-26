@@ -39,6 +39,13 @@ object SonoraTubeClient {
         YouTubeClient.ANDROID_VR_1_43_32
     )
 
+    /** VISIONOS needs a visitorData id to clear YouTube's bot check (as in upstream Sonora). */
+    private suspend fun ensureVisitorData() {
+        if (!YouTube.visitorData.isNullOrBlank()) return
+        val vd = runCatching { YouTube.visitorData().getOrNull() }.getOrNull()
+        if (!vd.isNullOrBlank()) YouTube.visitorData = vd
+    }
+
     private fun codecFromMime(mime: String): String {
         val m = mime.lowercase()
         return when {
@@ -95,6 +102,7 @@ object SonoraTubeClient {
     ): YtAudioStream? = withContext(Dispatchers.IO) {
         if (videoId.isBlank()) return@withContext null
         ensureLocale()
+        ensureVisitorData()
         for (client in playerClients) {
             val pr = runCatching {
                 YouTube.player(videoId = videoId, client = client).getOrNull()

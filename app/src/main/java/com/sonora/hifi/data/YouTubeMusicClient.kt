@@ -493,16 +493,26 @@ class YouTubeMusicClient {
     }
 
     /** Probes CDN URL with a tiny byte-range request so HTTP 403 PO-token URLs are skipped immediately. */
+    /**
+     * Probe past YouTube's ~1 MB cold-start allowance: tokenless clients (ANDROID_VR/IOS)
+     * answer 200/206 at byte 0 and then 403 for everything past ~1 MB.
+     */
     private fun verifyStreamPlayable(url: String, userAgent: String): Boolean {
         return try {
-            val req = Request.Builder()
-                .url(url)
-                .header("User-Agent", userAgent)
-                .header("Range", "bytes=0-1023")
-                .header("Accept", "*/*")
-                .build()
-            client.newCall(req).execute().use { resp ->
-                resp.code == 200 || resp.code == 206
+            fun probe(range: String): Int {
+                val req = Request.Builder()
+                    .url(url)
+                    .header("User-Agent", userAgent)
+                    .header("Range", range)
+                    .header("Accept", "*/*")
+                    .build()
+                client.newCall(req).execute().use { return it.code }
+            }
+            val code = probe("bytes=1500000-1501023")
+            when (code) {
+                200, 206 -> true
+                416 -> probe("bytes=0-1023").let { it == 200 || it == 206 } // track smaller than 1.5 MB
+                else -> false
             }
         } catch (_: Throwable) {
             false
