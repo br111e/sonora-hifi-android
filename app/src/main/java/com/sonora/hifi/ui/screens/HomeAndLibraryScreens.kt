@@ -23,6 +23,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
@@ -46,6 +47,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -77,11 +79,19 @@ private enum class HomeChip(val label: String) {
     HIRES("Hi-Res")
 }
 
+private data class QuickPickItem(
+    val playlistId: String?,
+    val title: String,
+    val cover: String?,
+    val tracks: List<Track>
+)
+
 @Composable
 fun HomeScreen(
     tracks: List<Track>,
     playlists: List<Playlist>,
     playlistTracks: Map<String, List<Track>> = emptyMap(),
+    onOpenPlaylist: (String) -> Unit = {},
     currentTrack: Track?,
     isPlaying: Boolean,
     likedIds: Set<String>,
@@ -187,16 +197,14 @@ fun HomeScreen(
 
         // Spotify 2-Column Quick-Pick Grid (6 compact rounded tiles, no borders!)
         item {
-            val quickPicks = remember(playlists, tracks) {
-                val items = mutableListOf<Triple<String, String?, List<Track>>>()
+            val quickPicks = remember(playlists, tracks, playlistTracks) {
+                val items = mutableListOf<QuickPickItem>()
                 val likedTracks = tracks.filter { it.id in likedIds }
-                items += Triple("Lagu Disukai", likedTracks.firstOrNull()?.coverUri, likedTracks.ifEmpty { tracks })
+                items += QuickPickItem(null, "Lagu Disukai", likedTracks.firstOrNull()?.coverUri, likedTracks.ifEmpty { tracks })
                 playlists.take(8).forEach { pl ->
                     val plTracks = playlistTracks[pl.id]
                         ?: pl.trackIds.mapNotNull { id -> tracks.find { it.id == id } }
-                    if (plTracks.isNotEmpty()) {
-                        items += Triple(pl.name, pl.coverUri ?: plTracks.firstOrNull()?.coverUri, plTracks)
-                    }
+                    items += QuickPickItem(pl.id, pl.name, pl.coverUri ?: plTracks.firstOrNull()?.coverUri, plTracks)
                 }
                 items.take(6)
             }
@@ -212,7 +220,10 @@ fun HomeScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        rowItems.forEach { (title, cover, qTracks) ->
+                        rowItems.forEach { pick ->
+                            val title = pick.title
+                            val cover = pick.cover
+                            val qTracks = pick.tracks
                             Row(
                                 modifier = Modifier
                                     .weight(1f)
@@ -220,7 +231,9 @@ fun HomeScreen(
                                     .clip(RoundedCornerShape(6.dp))
                                     .background(SonoraColors.SurfaceElevated)
                                     .clickable {
-                                        qTracks.firstOrNull()?.let { onPlayTrack(it, qTracks) }
+                                        val pid = pick.playlistId
+                                        if (pid != null) onOpenPlaylist(pid)
+                                        else qTracks.firstOrNull()?.let { onPlayTrack(it, qTracks) }
                                     },
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -572,6 +585,8 @@ fun LibraryScreen(
     onDownloadOffline: (Track) -> Unit,
     onRemoveOffline: (Track) -> Unit,
     playlistTracks: Map<String, List<Track>> = emptyMap(),
+    initialPlaylistId: String? = null,
+    onInitialPlaylistConsumed: () -> Unit = {},
     downloadQuality: String = "256",
     streamQuality: String = "auto",
     downloadWifiOnly: Boolean = false,
@@ -582,6 +597,75 @@ fun LibraryScreen(
     var filter by remember { mutableStateOf(LibraryFilter.ALL) }
     var showCreatePlaylist by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
+    var openedPlaylistId by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(initialPlaylistId) {
+        if (initialPlaylistId != null) {
+            openedPlaylistId = initialPlaylistId
+            onInitialPlaylistConsumed()
+        }
+    }
+
+    val openedPlaylist = playlists.firstOrNull { it.id == openedPlaylistId }
+    if (openedPlaylist != null) {
+        val plTracks = playlistTracks[openedPlaylist.id]
+            ?: openedPlaylist.trackIds.mapNotNull { id -> tracks.firstOrNull { it.id == id } }
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(SonoraColors.Obsidian),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { openedPlaylistId = null }) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Kembali", tint = SonoraColors.Alabaster)
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = openedPlaylist.name,
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = SonoraColors.Alabaster,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text("${plTracks.size} lagu", fontSize = 12.sp, color = SonoraColors.StoneMuted)
+                    }
+                    if (plTracks.isNotEmpty()) {
+                        IconButton(onClick = { onPlayTrack(plTracks.first(), plTracks) }) {
+                            Icon(Icons.Rounded.PlayArrow, contentDescription = "Putar semua", tint = SonoraColors.SignalCoral)
+                        }
+                    }
+                }
+            }
+            if (plTracks.isEmpty()) {
+                item {
+                    Text(
+                        text = "Belum ada lagu di playlist ini. Tambahkan dari menu ··· di Now Playing.",
+                        fontSize = 13.sp,
+                        color = SonoraColors.StoneMuted
+                    )
+                }
+            } else {
+                items(plTracks, key = { "pld_${it.id}" }) { track ->
+                    TrackListItem(
+                        track = track,
+                        isActive = currentTrack?.id == track.id,
+                        isPlaying = isPlaying,
+                        isLiked = track.id in likedIds,
+                        downloadProgress = downloadProgress[track.id],
+                        onPlay = { onPlayTrack(track, plTracks) },
+                        onToggleLike = { onToggleLike(track.id) },
+                        onDownloadOffline = { onDownloadOffline(track) },
+                        onRemoveOffline = { onRemoveOffline(track) }
+                    )
+                }
+            }
+            item { Spacer(modifier = Modifier.height(16.dp)) }
+        }
+        return
+    }
 
     val filteredTracks = remember(tracks, filter, likedIds) {
         tracks.filter { track ->
@@ -718,9 +802,7 @@ fun LibraryScreen(
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(SonoraColors.SurfaceDark)
-                                .clickable(enabled = plTracks.isNotEmpty()) {
-                                    plTracks.firstOrNull()?.let { onPlayTrack(it, plTracks) }
-                                }
+                                .clickable { openedPlaylistId = pl.id }
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {

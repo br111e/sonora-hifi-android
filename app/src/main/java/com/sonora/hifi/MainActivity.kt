@@ -121,6 +121,7 @@ fun SonoraAppRoot(vm: SonoraViewModel = viewModel()) {
     var currentTab by remember { mutableStateOf(MainTab.HOME) }
     var showNowPlaying by remember { mutableStateOf(false) }
     var showStreamSources by remember { mutableStateOf(false) }
+    var openPlaylistRequest by remember { mutableStateOf<String?>(null) }
 
     val audioPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         Manifest.permission.READ_MEDIA_AUDIO
@@ -257,6 +258,10 @@ fun SonoraAppRoot(vm: SonoraViewModel = viewModel()) {
                             tracks = tracks,
                             playlists = playlists,
                             playlistTracks = playlistTracks,
+                            onOpenPlaylist = { pid ->
+                                openPlaylistRequest = pid
+                                currentTab = MainTab.LIBRARY
+                            },
                             currentTrack = currentTrack,
                             isPlaying = isPlaying,
                             likedIds = likedIds,
@@ -311,6 +316,8 @@ fun SonoraAppRoot(vm: SonoraViewModel = viewModel()) {
                             onDownloadOffline = { vm.downloadOffline(it) },
                             onRemoveOffline = { vm.removeOffline(it) },
                             playlistTracks = playlistTracks,
+                            initialPlaylistId = openPlaylistRequest,
+                            onInitialPlaylistConsumed = { openPlaylistRequest = null },
                             downloadQuality = downloadQuality,
                             streamQuality = streamQuality,
                             downloadWifiOnly = downloadWifiOnly,
