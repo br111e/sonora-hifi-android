@@ -24,12 +24,12 @@ import com.sonora.hifi.model.NavidromeConfig
 import com.sonora.hifi.model.OutputDeviceCategory
 import com.sonora.hifi.model.Playlist
 import com.sonora.hifi.model.Track
+import com.sonora.hifi.model.TrackSourceType
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 enum class LibraryFilter {
@@ -42,6 +42,7 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
     private val detector = AppleAndCarDetector(application)
 
     val tracks: StateFlow<List<Track>> = repo.tracks
+    val searchResults: StateFlow<List<Track>> = repo.searchResults
     val playlists: StateFlow<List<Playlist>> = repo.playlists
     val likedIds: StateFlow<Set<String>> = repo.likedIds
     val eqState: StateFlow<EqState> = repo.eqState
@@ -77,6 +78,9 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
     private val _statusToast = MutableStateFlow<String?>(null)
     val statusToast: StateFlow<String?> = _statusToast.asStateFlow()
 
+    private val _isSearching = MutableStateFlow(false)
+    val isSearching: StateFlow<Boolean> = _isSearching.asStateFlow()
+
     private val _navidromeSyncBusy = MutableStateFlow(false)
     val navidromeSyncBusy: StateFlow<Boolean> = _navidromeSyncBusy.asStateFlow()
 
@@ -89,6 +93,7 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var controller: MediaController? = null
     private var lastAutoPresetCategory: OutputDeviceCategory? = null
+    private var searchJob: Job? = null
 
     init {
         detector.start()
@@ -96,6 +101,34 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
         connectMediaController()
         startProgressAndSpectrumLoop()
         observeAutoEqSwitch()
+        loadInitialAdFreeStreams()
+    }
+
+    private fun loadInitialAdFreeStreams() {
+        viewModelScope.launch {
+            val count = repo.refreshAdFreeDiscovery()
+            if (_currentTrack.value == null && count > 0) {
+                _currentTrack.value = tracks.value.firstOrNull()
+            }
+        }
+    }
+
+    fun refreshStreams() {
+        viewModelScope.launch {
+            val count = repo.refreshAdFreeDiscovery()
+            if (count > 0) showToast("Katalog stream bebas iklan diperbarui ($count lagu)")
+            else showToast("Offline / jaringan tidak tersedia")
+        }
+    }
+
+    fun searchMusic(query: String, genre: String? = null) {
+        searchJob?.cancel()
+        searchJob = viewModelScope.launch {
+            if (query.isNotBlank() && genre == null) delay(280L)
+            _isSearching.value = true
+            repo.searchStreamingAndLocal(query, genre)
+            _isSearching.value = false
+        }
     }
 
     private fun connectMediaController() {
@@ -116,7 +149,7 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
 
                     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                         val id = mediaItem?.mediaId ?: return
-                        tracks.value.find { it.id == id }?.let { _currentTrack.value = it }
+                        (tracks.value + searchResults.value).find { it.id == id }?.let { _currentTrack.value = it }
                     }
 
                     override fun onPlaybackStateChanged(playbackState: Int) {
@@ -173,7 +206,7 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
                 }
                 if (targetPreset != null) {
                     selectEqPreset(targetPreset)
-                    showToast("Auto-EQ: $targetPreset aktif (${dev.deviceName})")
+                    showToast("Auto-EQ: $targetPreset (${dev.deviceName})")
                 }
             }
         }
@@ -181,39 +214,43 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
 
     fun playTrack(track: Track, queueTracks: List<Track> = tracks.value) {
         if (_offlineOnlyMode.value && !track.isOfflineAvailable) {
-            showToast("Mode Offline aktif: lagu ini belum diunduh.")
+            showToast("Mode Offline aktif: unduh lagu ini dulu untuk diputar offline.")
             return
         }
-        val filteredQueue = if (_offlineOnlyMode.value) {
-            queueTracks.filter { it.isOfflineAvailable }
-        } else {
-            queueTracks
-        }.ifEmpty { listOf(track) }
+        viewModelScope.launch {
+            val resolvedSelected = repo.resolvePlayableTrack(track)
+            val filteredQueue = if (_offlineOnlyMode.value) {
+                queueTracks.filter { it.isOfflineAvailable }
+            } else {
+                queueTracks
+            }.ifEmpty { listOf(resolvedSelected) }
 
-        val startIdx = filteredQueue.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
-        _currentTrack.value = track
-        _durationMs.value = track.durationMs
+            val startIdx = filteredQueue.indexOfFirst { it.id == resolvedSelected.id }.coerceAtLeast(0)
+            _currentTrack.value = resolvedSelected
+            _durationMs.value = resolvedSelected.durationMs
 
-        val mediaItems = filteredQueue.map { t ->
-            val playableUri = t.localOfflinePath?.let { "file://$it" } ?: t.uri
-            MediaItem.Builder()
-                .setMediaId(t.id)
-                .setUri(playableUri)
-                .setMediaMetadata(
-                    MediaMetadata.Builder()
-                        .setTitle(t.title)
-                        .setArtist(t.artist)
-                        .setAlbumTitle(t.album)
-                        .setArtworkUri(t.coverUri?.let { Uri.parse(it) })
-                        .build()
-                )
-                .build()
-        }
+            val mediaItems = filteredQueue.mapIndexed { idx, rawTrack ->
+                val t = if (idx == startIdx) resolvedSelected else rawTrack
+                val playableUri = t.localOfflinePath?.let { "file://$it" } ?: t.uri
+                MediaItem.Builder()
+                    .setMediaId(t.id)
+                    .setUri(playableUri)
+                    .setMediaMetadata(
+                        MediaMetadata.Builder()
+                            .setTitle(t.title)
+                            .setArtist(t.artist)
+                            .setAlbumTitle(t.album)
+                            .setArtworkUri(t.coverUri?.let { Uri.parse(it) })
+                            .build()
+                    )
+                    .build()
+            }
 
-        controller?.let { mc ->
-            mc.setMediaItems(mediaItems, startIdx, 0L)
-            mc.prepare()
-            mc.play()
+            controller?.let { mc ->
+                mc.setMediaItems(mediaItems, startIdx, 0L)
+                mc.prepare()
+                mc.play()
+            }
         }
     }
 
@@ -270,7 +307,7 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
     fun toggleOfflineOnlyMode() {
         val next = !_offlineOnlyMode.value
         _offlineOnlyMode.value = next
-        showToast(if (next) "Mode Offline aktif (hanya lagu lokal & unduhan)" else "Mode Online + Offline aktif")
+        showToast(if (next) "Mode Offline aktif" else "Mode Online & Offline aktif")
     }
 
     fun toggleCarModeManual() {
@@ -278,19 +315,15 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
         _carModeOverride.value = !currentEffective
     }
 
-    fun clearCarModeOverride() {
-        _carModeOverride.value = null
-    }
-
     fun refreshHardwareDetection() {
         detector.refreshStatus()
-        showToast("Status output audio diperbarui")
+        showToast("Perangkat audio diperbarui")
     }
 
     fun scanLocalFiles() {
         viewModelScope.launch {
             val count = repo.refreshLocalAudio()
-            showToast("Ditemukan $count file audio lokal di HP")
+            showToast("Ditemukan $count lagu lokal di HP")
         }
     }
 
@@ -304,6 +337,11 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun updatePipedInstance(url: String) {
+        repo.updatePipedInstance(url)
+        showToast("Instance YouTube Bebas Iklan (Piped) disimpan")
+    }
+
     fun addCustomStream(title: String, artist: String, url: String, codec: String, sampleRateHz: Int, bitDepth: Int) {
         val t = repo.addCustomStreamTrack(title, artist, url, codec, sampleRateHz, bitDepth)
         showToast("Stream \"${t.title}\" ditambahkan")
@@ -315,7 +353,10 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
             showToast("Mengunduh \"${track.title}\" untuk offline...")
             val res = repo.downloadTrackOffline(track)
             res.onSuccess {
-                showToast("Siap Offline: ${track.title}")
+                if (_currentTrack.value?.id == track.id) {
+                    _currentTrack.value = tracks.value.find { it.id == track.id } ?: _currentTrack.value
+                }
+                showToast("Tersedia offline: ${track.title}")
             }.onFailure { err ->
                 showToast("Gagal unduh: ${err.localizedMessage ?: "Error jaringan"}")
             }
@@ -334,11 +375,6 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
     fun createPlaylist(name: String, desc: String, trackId: String? = null) {
         repo.createPlaylist(name, desc, trackId)
         showToast("Playlist \"$name\" dibuat")
-    }
-
-    fun addToPlaylist(playlistId: String, trackId: String) {
-        repo.addTrackToPlaylist(playlistId, trackId)
-        showToast("Ditambahkan ke playlist")
     }
 
     // Equalizer Controls

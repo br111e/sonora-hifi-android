@@ -1,7 +1,6 @@
 package com.sonora.hifi.ui.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -24,15 +23,17 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FolderOpen
-import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -46,7 +47,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -56,11 +58,18 @@ import com.sonora.hifi.model.Playlist
 import com.sonora.hifi.model.Track
 import com.sonora.hifi.model.TrackSourceType
 import com.sonora.hifi.ui.LibraryFilter
-import com.sonora.hifi.ui.components.HardwareTelemetryCard
-import com.sonora.hifi.ui.components.HiResBadge
+import com.sonora.hifi.ui.components.HardwareCompactPill
+import com.sonora.hifi.ui.components.RemoteOrProceduralCover
 import com.sonora.hifi.ui.components.StudioCoverArt
 import com.sonora.hifi.ui.components.TrackListItem
 import com.sonora.hifi.ui.theme.SonoraColors
+
+private enum class HomeChip(val label: String) {
+    ALL("Semua"),
+    STREAM("Musik"),
+    OFFLINE("Offline"),
+    HIRES("Hi-Res")
+}
 
 @Composable
 fun HomeScreen(
@@ -73,6 +82,7 @@ fun HomeScreen(
     deviceStatus: AudioDeviceStatus,
     offlineOnlyMode: Boolean,
     onToggleOfflineOnly: () -> Unit,
+    onRefreshStreams: () -> Unit,
     onRefreshHardware: () -> Unit,
     onToggleCarMode: () -> Unit,
     onPlayTrack: (Track, List<Track>) -> Unit,
@@ -81,195 +91,415 @@ fun HomeScreen(
     onRemoveOffline: (Track) -> Unit,
     onOpenEqualizer: () -> Unit
 ) {
-    val displayTracks = remember(tracks, offlineOnlyMode) {
-        if (offlineOnlyMode) tracks.filter { it.isOfflineAvailable } else tracks
+    var selectedChip by remember { mutableStateOf(if (offlineOnlyMode) HomeChip.OFFLINE else HomeChip.ALL) }
+
+    val displayTracks = remember(tracks, selectedChip, offlineOnlyMode) {
+        tracks.filter { track ->
+            when {
+                offlineOnlyMode || selectedChip == HomeChip.OFFLINE -> track.isOfflineAvailable
+                selectedChip == HomeChip.STREAM -> track.sourceType == TrackSourceType.AUDIUS_STREAM || track.sourceType == TrackSourceType.PIPED_STREAM
+                selectedChip == HomeChip.HIRES -> track.isHiRes
+                else -> true
+            }
+        }
     }
 
+    val topGlowColor = Color(currentTrack?.accentHex ?: 0xFF1DB954L).copy(alpha = 0.24f)
+
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0.0f to topGlowColor,
+                        0.28f to SonoraColors.Obsidian,
+                        1.0f to SonoraColors.Obsidian
+                    )
+                )
+            ),
+        contentPadding = PaddingValues(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
-        // Editorial Top Header
+        // Spotify-Style Top Filter Bar (Avatar + Single-line Chips + Refresh/EQ)
         item {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Column {
-                    Text(
-                        text = "SONORA HI-FI STUDIO",
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = SonoraColors.SignalCoral,
-                        letterSpacing = 1.4.sp
-                    )
-                    Text(
-                        text = "Selamat Mendengarkan",
-                        style = MaterialTheme.typography.headlineLarge,
-                        color = SonoraColors.Alabaster
-                    )
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(SonoraColors.SignalCoral)
+                        .clickable { onOpenEqualizer() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("S", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = Color.Black)
                 }
 
                 Row(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(
-                            if (offlineOnlyMode) SonoraColors.HardwareLive.copy(alpha = 0.16f)
-                            else SonoraColors.SurfaceElevated
-                        )
-                        .border(
-                            1.dp,
-                            if (offlineOnlyMode) SonoraColors.HardwareLive.copy(alpha = 0.45f)
-                            else SonoraColors.Hairline,
-                            RoundedCornerShape(20.dp)
-                        )
-                        .clickable { onToggleOfflineOnly() }
-                        .padding(horizontal = 12.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        .weight(1f)
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(
-                        imageVector = if (offlineOnlyMode) Icons.Rounded.CloudOff else Icons.Rounded.Wifi,
-                        contentDescription = null,
-                        tint = if (offlineOnlyMode) SonoraColors.HardwareLive else SonoraColors.StoneMuted,
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Text(
-                        text = if (offlineOnlyMode) "Offline" else "Online+Offline",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (offlineOnlyMode) SonoraColors.HardwareLive else SonoraColors.Alabaster
-                    )
+                    HomeChip.entries.forEach { chip ->
+                        val active = selectedChip == chip
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(if (active) SonoraColors.SignalCoral else SonoraColors.SurfaceElevated)
+                                .clickable {
+                                    selectedChip = chip
+                                    if ((chip == HomeChip.OFFLINE) != offlineOnlyMode) {
+                                        onToggleOfflineOnly()
+                                    }
+                                }
+                                .padding(horizontal = 14.dp, vertical = 7.dp)
+                        ) {
+                            Text(
+                                text = chip.label,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (active) Color.Black else SonoraColors.Alabaster,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+
+                IconButton(onClick = onRefreshStreams, modifier = Modifier.size(32.dp)) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = "Muat ulang stream", tint = SonoraColors.StoneMuted, modifier = Modifier.size(19.dp))
                 }
             }
         }
 
-        // Live Hardware Detection Card (Apple AirPods / EarPods / Car / USB DAC)
+        // Spotify 2-Column Quick-Pick Grid (6 compact rounded tiles, no borders!)
         item {
-            HardwareTelemetryCard(
-                status = deviceStatus,
-                onRefresh = onRefreshHardware,
-                onToggleCarMode = onToggleCarMode
-            )
-        }
-
-        // Studio Releases Carousel
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Master & Playlist",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = SonoraColors.Alabaster
-                    )
-                    Text(
-                        text = "Atur EQ →",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = SonoraColors.SignalCoral,
-                        modifier = Modifier.clickable { onOpenEqualizer() }
-                    )
+            val quickPicks = remember(playlists, tracks) {
+                val items = mutableListOf<Triple<String, String?, List<Track>>>()
+                val likedTracks = tracks.filter { it.id in likedIds }
+                items += Triple("Lagu Disukai", likedTracks.firstOrNull()?.coverUri, likedTracks.ifEmpty { tracks })
+                playlists.take(5).forEach { pl ->
+                    val plTracks = pl.trackIds.mapNotNull { id -> tracks.find { it.id == id } }.ifEmpty { tracks.take(8) }
+                    items += Triple(pl.name, pl.coverUri ?: plTracks.firstOrNull()?.coverUri, plTracks)
                 }
+                items.take(6)
+            }
 
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    items(playlists, key = { it.id }) { pl ->
-                        val firstTrack = pl.trackIds.firstOrNull()?.let { id ->
-                            tracks.find { it.id == id }
-                        } ?: displayTracks.firstOrNull()
-                        val plTracks = pl.trackIds.mapNotNull { id -> tracks.find { it.id == id } }
-
-                        Column(
-                            modifier = Modifier
-                                .width(156.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(SonoraColors.SurfaceDark)
-                                .border(1.dp, SonoraColors.Hairline, RoundedCornerShape(12.dp))
-                                .clickable {
-                                    if (firstTrack != null) {
-                                        onPlayTrack(firstTrack, plTracks.ifEmpty { displayTracks })
-                                    }
-                                }
-                                .padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Box {
-                                if (firstTrack != null) {
-                                    StudioCoverArt(track = firstTrack, size = 136.dp, cornerRadius = 8.dp)
-                                }
-                                Box(
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                quickPicks.chunked(2).forEach { rowItems ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        rowItems.forEach { (title, cover, qTracks) ->
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(54.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(SonoraColors.SurfaceElevated)
+                                    .clickable {
+                                        qTracks.firstOrNull()?.let { onPlayTrack(it, qTracks) }
+                                    },
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                RemoteOrProceduralCover(
+                                    title = title,
+                                    coverUri = cover,
+                                    accentHex = if (title == "Lagu Disukai") 0xFF5038A0L else 0xFF1DB954L,
+                                    secondaryHex = 0xFF282830L,
+                                    size = 54.dp,
+                                    cornerRadius = 0.dp
+                                )
+                                Text(
+                                    text = title,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = SonoraColors.Alabaster,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    lineHeight = 15.sp,
                                     modifier = Modifier
-                                        .align(Alignment.BottomEnd)
-                                        .padding(6.dp)
-                                        .size(34.dp)
-                                        .clip(CircleShape)
-                                        .background(SonoraColors.SignalCoral),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.PlayArrow,
-                                        contentDescription = "Putar",
-                                        tint = SonoraColors.Obsidian,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
+                                        .weight(1f)
+                                        .padding(horizontal = 10.dp)
+                                )
                             }
-                            Text(
-                                text = pl.name,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = SonoraColors.Alabaster,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "${pl.trackIds.size} trek",
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 11.sp,
-                                color = SonoraColors.StoneMuted
-                            )
+                        }
+                        if (rowItems.size == 1) {
+                            Spacer(modifier = Modifier.weight(1f))
                         }
                     }
                 }
             }
         }
 
-        // Tracks Section
+        // Compact Hardware Output Pill (Apple AirPods / Car Audio / Speaker)
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            HardwareCompactPill(
+                status = deviceStatus,
+                onRefresh = onRefreshHardware,
+                onToggleCarMode = onToggleCarMode,
+                modifier = Modifier.padding(horizontal = 16.dp)
+            )
+        }
+
+        // Horizontal Shelf: Trending Ad-Free Streams
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    text = if (offlineOnlyMode) "Tersedia Offline" else "Katalog Hi-Res & Lokal",
+                    text = if (selectedChip == HomeChip.OFFLINE) "Siap Putar Offline" else "Pilihan Untukmu (Bebas Iklan)",
                     style = MaterialTheme.typography.headlineMedium,
-                    color = SonoraColors.Alabaster
+                    color = SonoraColors.Alabaster,
+                    modifier = Modifier.padding(horizontal = 16.dp)
                 )
-                HiResBadge(text = "${displayTracks.size} TREK", isHiRes = true)
+
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    items(displayTracks.take(12), key = { "shelf_${it.id}" }) { track ->
+                        Column(
+                            modifier = Modifier
+                                .width(148.dp)
+                                .clickable { onPlayTrack(track, displayTracks) },
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            StudioCoverArt(track = track, size = 148.dp, cornerRadius = 8.dp)
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = track.title,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (currentTrack?.id == track.id) SonoraColors.SignalCoral else SonoraColors.Alabaster,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = track.artist,
+                                    fontSize = 12.sp,
+                                    color = SonoraColors.StoneMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
 
-        items(displayTracks, key = { it.id }) { track ->
-            TrackListItem(
-                track = track,
-                isActive = currentTrack?.id == track.id,
-                isPlaying = isPlaying,
-                isLiked = track.id in likedIds,
-                downloadProgress = downloadProgress[track.id],
-                onPlay = { onPlayTrack(track, displayTracks) },
-                onToggleLike = { onToggleLike(track.id) },
-                onDownloadOffline = { onDownloadOffline(track) },
-                onRemoveOffline = { onRemoveOffline(track) }
+        // Tracklist: Stream & Offline
+        item {
+            Text(
+                text = "Putar Cepat & Unduh Offline",
+                style = MaterialTheme.typography.headlineMedium,
+                color = SonoraColors.Alabaster,
+                modifier = Modifier.padding(horizontal = 16.dp)
             )
+        }
+
+        items(displayTracks, key = { "list_${it.id}" }) { track ->
+            Box(modifier = Modifier.padding(horizontal = 8.dp)) {
+                TrackListItem(
+                    track = track,
+                    isActive = currentTrack?.id == track.id,
+                    isPlaying = isPlaying,
+                    isLiked = track.id in likedIds,
+                    downloadProgress = downloadProgress[track.id],
+                    onPlay = { onPlayTrack(track, displayTracks) },
+                    onToggleLike = { onToggleLike(track.id) },
+                    onDownloadOffline = { onDownloadOffline(track) },
+                    onRemoveOffline = { onRemoveOffline(track) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun SearchScreen(
+    searchResults: List<Track>,
+    allTracks: List<Track>,
+    currentTrack: Track?,
+    isPlaying: Boolean,
+    likedIds: Set<String>,
+    downloadProgress: Map<String, Float>,
+    isSearching: Boolean,
+    onSearch: (String, String?) -> Unit,
+    onPlayTrack: (Track, List<Track>) -> Unit,
+    onToggleLike: (String) -> Unit,
+    onDownloadOffline: (Track) -> Unit,
+    onRemoveOffline: (Track) -> Unit
+) {
+    var query by remember { mutableStateOf("") }
+    var activeGenre by remember { mutableStateOf<String?>(null) }
+
+    val browseGenres = remember {
+        listOf(
+            "Electronic" to 0xFF0D73ECL,
+            "Hip-Hop/Rap" to 0xFFE13300L,
+            "Pop" to 0xFF8D67ABL,
+            "Lo-Fi" to 0xFF1E3264L,
+            "Rock" to 0xFFBA5D07L,
+            "R&B/Soul" to 0xFFDC148CL,
+            "Jazz" to 0xFF477D95L,
+            "Acoustic" to 0xFF148A08L
+        )
+    }
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(SonoraColors.Obsidian),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        item {
+            Text(
+                text = "Cari",
+                style = MaterialTheme.typography.headlineLarge,
+                color = SonoraColors.Alabaster
+            )
+        }
+
+        item {
+            OutlinedTextField(
+                value = query,
+                onValueChange = {
+                    query = it
+                    activeGenre = null
+                    onSearch(it, null)
+                },
+                placeholder = {
+                    Text("Artis, lagu, atau genre bebas iklan...", color = Color(0xFF535353), fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                },
+                leadingIcon = {
+                    Icon(Icons.Rounded.Search, contentDescription = null, tint = Color(0xFF121212))
+                },
+                trailingIcon = {
+                    if (query.isNotEmpty() || activeGenre != null) {
+                        IconButton(onClick = {
+                            query = ""
+                            activeGenre = null
+                            onSearch("", null)
+                        }) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Hapus", tint = Color(0xFF121212))
+                        }
+                    }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(8.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = Color.White,
+                    unfocusedContainerColor = Color.White,
+                    focusedBorderColor = Color.White,
+                    unfocusedBorderColor = Color.White,
+                    focusedTextColor = Color(0xFF121212),
+                    unfocusedTextColor = Color(0xFF121212),
+                    cursorColor = Color(0xFF121212)
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        if (query.isBlank() && activeGenre == null) {
+            item {
+                Text(
+                    text = "Jelajahi Semua",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = SonoraColors.Alabaster
+                )
+            }
+
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    browseGenres.chunked(2).forEach { pair ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            pair.forEach { (genre, hex) ->
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(88.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color(hex))
+                                        .clickable {
+                                            activeGenre = genre
+                                            onSearch("", genre)
+                                        }
+                                        .padding(14.dp)
+                                ) {
+                                    Text(
+                                        text = genre,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = activeGenre?.let { "Genre: $it" } ?: "Hasil untuk \"$query\"",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = SonoraColors.Alabaster
+                    )
+                    if (isSearching) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), color = SonoraColors.SignalCoral, strokeWidth = 2.dp)
+                    }
+                }
+            }
+
+            val listToShow = searchResults.ifEmpty {
+                if (query.isNotBlank()) allTracks.filter { it.title.contains(query, true) || it.artist.contains(query, true) }
+                else emptyList()
+            }
+
+            if (listToShow.isEmpty() && !isSearching) {
+                item {
+                    Text(
+                        text = "Belum ditemukan hasil. Coba kata kunci lain atau periksa koneksi internet.",
+                        fontSize = 13.sp,
+                        color = SonoraColors.StoneMuted
+                    )
+                }
+            } else {
+                items(listToShow, key = { "sr_${it.id}" }) { track ->
+                    TrackListItem(
+                        track = track,
+                        isActive = currentTrack?.id == track.id,
+                        isPlaying = isPlaying,
+                        isLiked = track.id in likedIds,
+                        downloadProgress = downloadProgress[track.id],
+                        onPlay = { onPlayTrack(track, listToShow) },
+                        onToggleLike = { onToggleLike(track.id) },
+                        onDownloadOffline = { onDownloadOffline(track) },
+                        onRemoveOffline = { onRemoveOffline(track) }
+                    )
+                }
+            }
         }
 
         item { Spacer(modifier = Modifier.height(16.dp)) }
@@ -286,36 +516,36 @@ fun LibraryScreen(
     downloadProgress: Map<String, Float>,
     onScanLocalAudio: () -> Unit,
     onCreatePlaylist: (String, String) -> Unit,
+    onOpenStreamSources: () -> Unit,
     onPlayTrack: (Track, List<Track>) -> Unit,
     onToggleLike: (String) -> Unit,
     onDownloadOffline: (Track) -> Unit,
     onRemoveOffline: (Track) -> Unit
 ) {
-    var searchQuery by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf(LibraryFilter.ALL) }
     var showCreatePlaylist by remember { mutableStateOf(false) }
 
-    val filteredTracks = remember(tracks, searchQuery, filter, likedIds) {
+    val filteredTracks = remember(tracks, filter, likedIds) {
         tracks.filter { track ->
-            val matchesFilter = when (filter) {
+            when (filter) {
                 LibraryFilter.ALL -> true
                 LibraryFilter.OFFLINE -> track.isOfflineAvailable
                 LibraryFilter.LOCAL -> track.sourceType == TrackSourceType.LOCAL
-                LibraryFilter.STREAMING -> track.sourceType == TrackSourceType.NAVIDROME || track.sourceType == TrackSourceType.CUSTOM_STREAM
+                LibraryFilter.STREAMING -> track.sourceType in setOf(
+                    TrackSourceType.AUDIUS_STREAM,
+                    TrackSourceType.PIPED_STREAM,
+                    TrackSourceType.NAVIDROME,
+                    TrackSourceType.CUSTOM_STREAM
+                )
                 LibraryFilter.LIKED -> track.id in likedIds
             }
-            val q = searchQuery.trim()
-            val matchesQuery = q.isEmpty() ||
-                track.title.contains(q, ignoreCase = true) ||
-                track.artist.contains(q, ignoreCase = true) ||
-                track.album.contains(q, ignoreCase = true) ||
-                track.codec.contains(q, ignoreCase = true)
-            matchesFilter && matchesQuery
         }
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .background(SonoraColors.Obsidian),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
@@ -326,62 +556,24 @@ fun LibraryScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Koleksi & Offline",
+                    text = "Koleksi Kamu",
                     style = MaterialTheme.typography.headlineLarge,
                     color = SonoraColors.Alabaster
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(SonoraColors.SurfaceElevated)
-                            .border(1.dp, SonoraColors.Hairline, RoundedCornerShape(8.dp))
-                            .clickable { onScanLocalAudio() }
-                            .padding(horizontal = 10.dp, vertical = 7.dp)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Icon(Icons.Rounded.FolderOpen, contentDescription = null, tint = SonoraColors.Alabaster, modifier = Modifier.size(15.dp))
-                            Text("Pindai HP", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = SonoraColors.Alabaster)
-                        }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    IconButton(onClick = onOpenStreamSources) {
+                        Icon(Icons.Rounded.Tune, contentDescription = "Sumber Stream", tint = SonoraColors.Alabaster)
                     }
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(SonoraColors.SignalCoral)
-                            .clickable { showCreatePlaylist = true }
-                            .padding(horizontal = 10.dp, vertical = 7.dp)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Icon(Icons.Rounded.Add, contentDescription = null, tint = SonoraColors.Obsidian, modifier = Modifier.size(15.dp))
-                            Text("Playlist", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = SonoraColors.Obsidian)
-                        }
+                    IconButton(onClick = onScanLocalAudio) {
+                        Icon(Icons.Rounded.FolderOpen, contentDescription = "Pindai HP", tint = SonoraColors.Alabaster)
+                    }
+                    IconButton(onClick = { showCreatePlaylist = true }) {
+                        Icon(Icons.Rounded.Add, contentDescription = "Buat Playlist", tint = SonoraColors.Alabaster)
                     }
                 }
             }
         }
 
-        // Search Box
-        item {
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                placeholder = { Text("Cari lagu, artis, FLAC, WAV...", color = SonoraColors.StoneMuted, fontSize = 13.sp) },
-                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = SonoraColors.StoneMuted) },
-                singleLine = true,
-                shape = RoundedCornerShape(10.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = SonoraColors.SurfaceDark,
-                    unfocusedContainerColor = SonoraColors.SurfaceDark,
-                    focusedBorderColor = SonoraColors.SignalCoral,
-                    unfocusedBorderColor = SonoraColors.Hairline,
-                    focusedTextColor = SonoraColors.Alabaster,
-                    unfocusedTextColor = SonoraColors.Alabaster
-                ),
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-
-        // Filter Chips
         item {
             Row(
                 modifier = Modifier
@@ -391,33 +583,31 @@ fun LibraryScreen(
             ) {
                 val chips = listOf(
                     LibraryFilter.ALL to "Semua",
-                    LibraryFilter.OFFLINE to "Offline Siap",
+                    LibraryFilter.OFFLINE to "Offline",
                     LibraryFilter.LOCAL to "Lokal HP",
-                    LibraryFilter.STREAMING to "Streaming",
+                    LibraryFilter.STREAMING to "Stream",
                     LibraryFilter.LIKED to "Disukai"
                 )
                 chips.forEach { (f, label) ->
                     val selected = filter == f
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (selected) SonoraColors.Alabaster else SonoraColors.SurfaceDark)
-                            .border(1.dp, if (selected) SonoraColors.Alabaster else SonoraColors.Hairline, RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(if (selected) SonoraColors.SignalCoral else SonoraColors.SurfaceElevated)
                             .clickable { filter = f }
-                            .padding(horizontal = 12.dp, vertical = 7.dp)
+                            .padding(horizontal = 14.dp, vertical = 7.dp)
                     ) {
                         Text(
                             text = label,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = if (selected) SonoraColors.Obsidian else SonoraColors.StoneMuted
+                            color = if (selected) Color.Black else SonoraColors.Alabaster
                         )
                     }
                 }
             }
         }
 
-        // Empty state hint for Local scan
         if (filteredTracks.isEmpty()) {
             item {
                 Column(
@@ -425,25 +615,20 @@ fun LibraryScreen(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
                         .background(SonoraColors.SurfaceDark)
-                        .border(1.dp, SonoraColors.Hairline, RoundedCornerShape(12.dp))
-                        .padding(24.dp),
+                        .padding(20.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    Text("Belum ada lagu di kategori ini", style = MaterialTheme.typography.titleMedium, color = SonoraColors.Alabaster)
                     Text(
-                        text = if (filter == LibraryFilter.LOCAL) "Belum ada file musik lokal terbaca" else "Tidak ada lagu di filter ini",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = SonoraColors.Alabaster
-                    )
-                    Text(
-                        text = "Tekan tombol \"Pindai HP\" untuk membaca file FLAC, WAV, ALAC, atau MP3 dari penyimpanan internal.",
+                        text = "Tekan ikon folder di pojok kanan atas untuk memindai file FLAC/WAV/MP3 di HP.",
                         fontSize = 12.sp,
                         color = SonoraColors.StoneMuted
                     )
                 }
             }
         } else {
-            items(filteredTracks, key = { it.id }) { track ->
+            items(filteredTracks, key = { "lib_${it.id}" }) { track ->
                 TrackListItem(
                     track = track,
                     isActive = currentTrack?.id == track.id,
@@ -466,22 +651,12 @@ fun LibraryScreen(
         var desc by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { showCreatePlaylist = false },
-            containerColor = SonoraColors.SurfaceDark,
+            containerColor = SonoraColors.SurfaceElevated,
             title = { Text("Buat Playlist Baru", color = SonoraColors.Alabaster, fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
-                        value = name,
-                        onValueChange = { name = it },
-                        label = { Text("Nama Playlist") },
-                        singleLine = true
-                    )
-                    OutlinedTextField(
-                        value = desc,
-                        onValueChange = { desc = it },
-                        label = { Text("Deskripsi") },
-                        singleLine = true
-                    )
+                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Nama Playlist") }, singleLine = true)
+                    OutlinedTextField(value = desc, onValueChange = { desc = it }, label = { Text("Deskripsi") }, singleLine = true)
                 }
             },
             confirmButton = {
@@ -492,7 +667,7 @@ fun LibraryScreen(
                             showCreatePlaylist = false
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = SonoraColors.SignalCoral, contentColor = SonoraColors.Obsidian)
+                    colors = ButtonDefaults.buttonColors(containerColor = SonoraColors.SignalCoral, contentColor = Color.Black)
                 ) {
                     Text("Simpan", fontWeight = FontWeight.Bold)
                 }

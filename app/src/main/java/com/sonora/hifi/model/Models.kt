@@ -4,6 +4,8 @@ import kotlinx.serialization.Serializable
 
 @Serializable
 enum class TrackSourceType {
+    AUDIUS_STREAM,
+    PIPED_STREAM,
     DEMO_HIRES,
     LOCAL,
     NAVIDROME,
@@ -25,10 +27,10 @@ data class Track(
     val coverUri: String? = null,
     val bitDepth: Int = 24,
     val sampleRateHz: Int = 48000,
-    val codec: String = "WAV",
-    val bitrateKbps: Int = 2304,
-    val accentHex: Long = 0xFFE85D2AL,
-    val secondaryHex: Long = 0xFF2B2D38L,
+    val codec: String = "MP3",
+    val bitrateKbps: Int = 320,
+    val accentHex: Long = 0xFF1DB954L,
+    val secondaryHex: Long = 0xFF1E293BL,
     val lyrics: List<String> = emptyList()
 ) {
     val isOfflineAvailable: Boolean
@@ -56,6 +58,8 @@ data class Playlist(
     val name: String,
     val description: String,
     val trackIds: List<String> = emptyList(),
+    val coverUri: String? = null,
+    val accentHex: Long = 0xFF1DB954L,
     val isSystem: Boolean = false
 )
 
@@ -98,7 +102,8 @@ data class NavidromeConfig(
     val serverUrl: String = "",
     val username: String = "",
     val password: String = "",
-    val preferRawHiRes: Boolean = true
+    val preferRawHiRes: Boolean = true,
+    val pipedInstanceUrl: String = ""
 )
 
 @Serializable
@@ -106,6 +111,7 @@ data class PersistedStore(
     val playlists: List<Playlist> = emptyList(),
     val likedTrackIds: List<String> = emptyList(),
     val customTracks: List<Track> = emptyList(),
+    val cachedStreamTracks: List<Track> = emptyList(),
     val offlinePaths: Map<String, String> = emptyMap(),
     val eqState: EqState = EqState(),
     val navidromeConfig: NavidromeConfig = NavidromeConfig()

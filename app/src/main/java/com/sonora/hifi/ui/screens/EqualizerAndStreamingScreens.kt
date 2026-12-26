@@ -2,7 +2,6 @@ package com.sonora.hifi.ui.screens
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -21,12 +20,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -45,6 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -76,7 +78,9 @@ fun EqualizerScreen(
     onUpdatePreAmp: (Float) -> Unit
 ) {
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .background(SonoraColors.Obsidian),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
@@ -88,24 +92,21 @@ fun EqualizerScreen(
             ) {
                 Column {
                     Text(
-                        text = "10-BAND PARAMETRIC DSP",
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = SonoraColors.SignalCoral,
-                        letterSpacing = 1.2.sp
-                    )
-                    Text(
-                        text = "Studio Equalizer",
+                        text = "Equalizer 10-Band",
                         style = MaterialTheme.typography.headlineLarge,
                         color = SonoraColors.Alabaster
+                    )
+                    Text(
+                        text = "Output aktif: ${deviceStatus.deviceName}",
+                        fontSize = 12.sp,
+                        color = SonoraColors.StoneMuted
                     )
                 }
                 Switch(
                     checked = eqState.enabled,
                     onCheckedChange = onToggleEq,
                     colors = SwitchDefaults.colors(
-                        checkedThumbColor = SonoraColors.Obsidian,
+                        checkedThumbColor = Color.Black,
                         checkedTrackColor = SonoraColors.SignalCoral
                     )
                 )
@@ -119,7 +120,6 @@ fun EqualizerScreen(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
                     .background(SonoraColors.SurfaceDark)
-                    .border(1.dp, SonoraColors.Hairline, RoundedCornerShape(12.dp))
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -129,9 +129,9 @@ fun EqualizerScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "KURVA RESPONS • ${eqState.presetName.uppercase()}",
+                        text = eqState.presetName.uppercase(),
                         fontFamily = FontFamily.Monospace,
-                        fontSize = 10.sp,
+                        fontSize = 11.sp,
                         color = SonoraColors.StoneMuted
                     )
                     HiResBadge(
@@ -143,7 +143,7 @@ fun EqualizerScreen(
                 Canvas(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(92.dp)
+                        .height(90.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .background(SonoraColors.Obsidian)
                         .padding(horizontal = 10.dp, vertical = 10.dp)
@@ -192,52 +192,39 @@ fun EqualizerScreen(
 
         // Preset Strip
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = "Preset Kurasi & Hardware",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = SonoraColors.Alabaster
-                )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    EqPresets.PRESETS.keys.forEach { preset ->
-                        val selected = eqState.presetName == preset
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (selected) SonoraColors.SignalCoral else SonoraColors.SurfaceDark)
-                                .border(
-                                    1.dp,
-                                    if (selected) SonoraColors.SignalCoral else SonoraColors.Hairline,
-                                    RoundedCornerShape(8.dp)
-                                )
-                                .clickable { onSelectPreset(preset) }
-                                .padding(horizontal = 12.dp, vertical = 8.dp)
-                        ) {
-                            Text(
-                                text = preset,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (selected) SonoraColors.Obsidian else SonoraColors.Alabaster
-                            )
-                        }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                EqPresets.PRESETS.keys.forEach { preset ->
+                    val selected = eqState.presetName == preset
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(if (selected) SonoraColors.SignalCoral else SonoraColors.SurfaceElevated)
+                            .clickable { onSelectPreset(preset) }
+                            .padding(horizontal = 14.dp, vertical = 8.dp)
+                    ) {
+                        Text(
+                            text = preset,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (selected) Color.Black else SonoraColors.Alabaster
+                        )
                     }
                 }
             }
         }
 
-        // 10-Band Hardware Faders
+        // 10-Band Faders
         item {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
                     .background(SonoraColors.SurfaceDark)
-                    .border(1.dp, SonoraColors.Hairline, RoundedCornerShape(12.dp))
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -257,18 +244,12 @@ fun EqualizerScreen(
                     }
                 }
 
-                // Pre-Amp Control
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(
-                            text = "PRE-AMP GAIN",
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 10.sp,
-                            color = SonoraColors.StoneMuted
-                        )
+                        Text("PRE-AMP", fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = SonoraColors.StoneMuted)
                         Text(
                             text = "${if (eqState.preAmpDb > 0f) "+" else ""}${(eqState.preAmpDb * 10).roundToInt() / 10f} dB",
                             fontFamily = FontFamily.Monospace,
@@ -298,19 +279,18 @@ fun EqualizerScreen(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
                     .background(SonoraColors.SurfaceDark)
-                    .border(1.dp, SonoraColors.Hairline, RoundedCornerShape(12.dp))
                     .padding(14.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(
-                        text = "Auto-EQ Saat Perangkat Terdeteksi",
+                        text = "Auto-EQ Earphone Apple & Mobil",
                         style = MaterialTheme.typography.titleMedium,
                         color = SonoraColors.Alabaster
                     )
                     Text(
-                        text = "Otomatis pilih AirPods Tuning untuk earphone Apple & Car Audio saat terhubung ke mobil (${deviceStatus.deviceName}).",
+                        text = "Otomatis ubah preset saat AirPods, EarPods, atau audio mobil terdeteksi.",
                         fontSize = 12.sp,
                         color = SonoraColors.StoneMuted
                     )
@@ -319,8 +299,8 @@ fun EqualizerScreen(
                     checked = eqState.autoSwitchOnDevice,
                     onCheckedChange = onToggleAutoSwitch,
                     colors = SwitchDefaults.colors(
-                        checkedThumbColor = SonoraColors.Obsidian,
-                        checkedTrackColor = SonoraColors.HardwareLive
+                        checkedThumbColor = Color.Black,
+                        checkedTrackColor = SonoraColors.SignalCoral
                     )
                 )
             }
@@ -331,7 +311,7 @@ fun EqualizerScreen(
 }
 
 @Composable
-fun StreamingScreen(
+fun StreamSourcesSheet(
     config: NavidromeConfig,
     tracks: List<Track>,
     currentTrack: Track?,
@@ -340,6 +320,8 @@ fun StreamingScreen(
     downloadProgress: Map<String, Float>,
     syncBusy: Boolean,
     syncStatusMsg: String?,
+    onClose: () -> Unit,
+    onSavePipedUrl: (String) -> Unit,
     onSyncNavidrome: (NavidromeConfig) -> Unit,
     onAddCustomStream: (String, String, String, String, Int, Int) -> Unit,
     onPlayTrack: (Track, List<Track>) -> Unit,
@@ -347,6 +329,7 @@ fun StreamingScreen(
     onDownloadOffline: (Track) -> Unit,
     onRemoveOffline: (Track) -> Unit
 ) {
+    var pipedUrl by remember(config.pipedInstanceUrl) { mutableStateOf(config.pipedInstanceUrl) }
     var serverUrl by remember(config.serverUrl) { mutableStateOf(config.serverUrl) }
     var username by remember(config.username) { mutableStateOf(config.username) }
     var password by remember(config.password) { mutableStateOf(config.password) }
@@ -360,242 +343,141 @@ fun StreamingScreen(
 
     val remoteTracks = remember(tracks) {
         tracks.filter {
-            it.sourceType == TrackSourceType.NAVIDROME || it.sourceType == TrackSourceType.CUSTOM_STREAM
+            it.sourceType in setOf(TrackSourceType.PIPED_STREAM, TrackSourceType.NAVIDROME, TrackSourceType.CUSTOM_STREAM)
         }
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .background(SonoraColors.Obsidian),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
-            Column {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                IconButton(onClick = onClose) {
+                    Icon(Icons.Rounded.ArrowBack, contentDescription = "Kembali", tint = SonoraColors.Alabaster)
+                }
                 Text(
-                    text = "HI-RES STREAMING & OFFLINE CACHE",
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = SonoraColors.SignalCoral,
-                    letterSpacing = 1.2.sp
-                )
-                Text(
-                    text = "Server & Stream Hi-Res",
-                    style = MaterialTheme.typography.headlineLarge,
+                    text = "Sumber Stream Eksternal",
+                    style = MaterialTheme.typography.headlineMedium,
                     color = SonoraColors.Alabaster
                 )
             }
         }
 
-        // Navidrome / Subsonic Card
+        // Piped YouTube Ad-Free Instance
         item {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
                     .background(SonoraColors.SurfaceDark)
-                    .border(1.dp, SonoraColors.Hairline, RoundedCornerShape(12.dp))
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                Text("YouTube Music Bebas Iklan (Piped API)", style = MaterialTheme.typography.titleMedium, color = SonoraColors.Alabaster)
                 Text(
-                    text = "Server Pribadi (Navidrome / Subsonic)",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = SonoraColors.Alabaster
-                )
-                Text(
-                    text = "Hubungkan koleksi FLAC/ALAC server pribadimu. Semua lagu stream bisa diunduh untuk diputar offline.",
+                    text = "Secara bawaan tab Cari memutar katalog Audius bebas iklan. Jika ingin mencari & memutar dari YouTube bebas iklan, masukkan URL instance Piped API milikmu.",
                     fontSize = 12.sp,
                     color = SonoraColors.StoneMuted
                 )
-
-                val fieldColors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = SonoraColors.SignalCoral,
-                    unfocusedBorderColor = SonoraColors.Hairline,
-                    focusedTextColor = SonoraColors.Alabaster,
-                    unfocusedTextColor = SonoraColors.Alabaster
-                )
-
                 OutlinedTextField(
-                    value = serverUrl,
-                    onValueChange = { serverUrl = it },
-                    label = { Text("URL Server (contoh: https://music.domain.com)") },
+                    value = pipedUrl,
+                    onValueChange = { pipedUrl = it },
+                    label = { Text("URL Instance Piped (contoh: https://pipedapi.kavin.rocks)") },
                     singleLine = true,
-                    colors = fieldColors,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = username,
-                        onValueChange = { username = it },
-                        label = { Text("Username") },
-                        singleLine = true,
-                        colors = fieldColors,
-                        modifier = Modifier.weight(1f)
-                    )
-                    OutlinedTextField(
-                        value = password,
-                        onValueChange = { password = it },
-                        label = { Text("Password") },
-                        visualTransformation = PasswordVisualTransformation(),
-                        singleLine = true,
-                        colors = fieldColors,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Prioritaskan Raw Lossless (FLAC/ALAC)",
-                        fontSize = 12.sp,
-                        color = SonoraColors.Alabaster
-                    )
-                    Switch(
-                        checked = preferRaw,
-                        onCheckedChange = { preferRaw = it },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = SonoraColors.Obsidian,
-                            checkedTrackColor = SonoraColors.HiResGold
-                        )
-                    )
-                }
-
-                Button(
-                    onClick = {
-                        onSyncNavidrome(
-                            NavidromeConfig(
-                                serverUrl = serverUrl,
-                                username = username,
-                                password = password,
-                                preferRawHiRes = preferRaw
-                            )
-                        )
-                    },
-                    enabled = !syncBusy,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = SonoraColors.SignalCoral,
-                        contentColor = SonoraColors.Obsidian
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = SonoraColors.SignalCoral,
+                        unfocusedBorderColor = SonoraColors.Hairline,
+                        focusedTextColor = SonoraColors.Alabaster,
+                        unfocusedTextColor = SonoraColors.Alabaster
                     ),
                     modifier = Modifier.fillMaxWidth()
+                )
+                Button(
+                    onClick = { onSavePipedUrl(pipedUrl) },
+                    colors = ButtonDefaults.buttonColors(containerColor = SonoraColors.SignalCoral, contentColor = Color.Black),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    if (syncBusy) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), color = SonoraColors.Obsidian, strokeWidth = 2.dp)
-                    } else {
-                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                    }
-                    Text("  Sinkronkan Koleksi Server", fontWeight = FontWeight.Bold)
-                }
-
-                if (!syncStatusMsg.isNullOrBlank()) {
-                    Text(
-                        text = syncStatusMsg,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp,
-                        color = SonoraColors.StoneMuted
-                    )
+                    Text("Simpan Instance Piped", fontWeight = FontWeight.Bold)
                 }
             }
         }
 
-        // Custom Stream URL Card
+        // Navidrome / Subsonic
         item {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
                     .background(SonoraColors.SurfaceDark)
-                    .border(1.dp, SonoraColors.Hairline, RoundedCornerShape(12.dp))
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text(
-                    text = "Tambah URL Stream Hi-Res Manual",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = SonoraColors.Alabaster
-                )
-
+                Text("Server Musik Pribadi (Navidrome / Subsonic)", style = MaterialTheme.typography.titleMedium, color = SonoraColors.Alabaster)
                 val fieldColors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = SonoraColors.SignalCoral,
                     unfocusedBorderColor = SonoraColors.Hairline,
                     focusedTextColor = SonoraColors.Alabaster,
                     unfocusedTextColor = SonoraColors.Alabaster
                 )
-
-                OutlinedTextField(
-                    value = streamUrl,
-                    onValueChange = { streamUrl = it },
-                    label = { Text("URL Audio (.flac / .wav / .mp3 / .m3u8)") },
-                    singleLine = true,
-                    colors = fieldColors,
+                OutlinedTextField(value = serverUrl, onValueChange = { serverUrl = it }, label = { Text("URL Server") }, singleLine = true, colors = fieldColors, modifier = Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = username, onValueChange = { username = it }, label = { Text("Username") }, singleLine = true, colors = fieldColors, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = password, onValueChange = { password = it }, label = { Text("Password") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, colors = fieldColors, modifier = Modifier.weight(1f))
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Raw Lossless (FLAC/ALAC)", fontSize = 12.sp, color = SonoraColors.Alabaster)
+                    Switch(checked = preferRaw, onCheckedChange = { preferRaw = it })
+                }
+                Button(
+                    onClick = { onSyncNavidrome(NavidromeConfig(serverUrl, username, password, preferRaw, pipedUrl)) },
+                    enabled = !syncBusy,
+                    colors = ButtonDefaults.buttonColors(containerColor = SonoraColors.Alabaster, contentColor = Color.Black),
                     modifier = Modifier.fillMaxWidth()
+                ) {
+                    if (syncBusy) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                    else Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Text("  Sinkronkan Server", fontWeight = FontWeight.Bold)
+                }
+                if (!syncStatusMsg.isNullOrBlank()) {
+                    Text(syncStatusMsg, fontSize = 11.sp, color = SonoraColors.StoneMuted)
+                }
+            }
+        }
+
+        // Custom URL
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(SonoraColors.SurfaceDark)
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("Tambah URL Stream Langsung", style = MaterialTheme.typography.titleMedium, color = SonoraColors.Alabaster)
+                val fieldColors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = SonoraColors.SignalCoral,
+                    unfocusedBorderColor = SonoraColors.Hairline,
+                    focusedTextColor = SonoraColors.Alabaster,
+                    unfocusedTextColor = SonoraColors.Alabaster
                 )
+                OutlinedTextField(value = streamUrl, onValueChange = { streamUrl = it }, label = { Text("URL Audio (.flac / .wav / .mp3)") }, singleLine = true, colors = fieldColors, modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = streamTitle,
-                        onValueChange = { streamTitle = it },
-                        label = { Text("Judul Lagu") },
-                        singleLine = true,
-                        colors = fieldColors,
-                        modifier = Modifier.weight(1f)
-                    )
-                    OutlinedTextField(
-                        value = streamArtist,
-                        onValueChange = { streamArtist = it },
-                        label = { Text("Artis") },
-                        singleLine = true,
-                        colors = fieldColors,
-                        modifier = Modifier.weight(1f)
-                    )
+                    OutlinedTextField(value = streamTitle, onValueChange = { streamTitle = it }, label = { Text("Judul") }, singleLine = true, colors = fieldColors, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = streamArtist, onValueChange = { streamArtist = it }, label = { Text("Artis") }, singleLine = true, colors = fieldColors, modifier = Modifier.weight(1f))
                 }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("FLAC" to 96000, "WAV" to 192000, "MP3" to 44100).forEach { (codec, sr) ->
-                        val active = streamCodec == codec
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (active) SonoraColors.HiResGold.copy(alpha = 0.2f) else SonoraColors.SurfaceElevated)
-                                .border(1.dp, if (active) SonoraColors.HiResGold else SonoraColors.Hairline, RoundedCornerShape(8.dp))
-                                .clickable {
-                                    streamCodec = codec
-                                    streamSampleRate = sr
-                                }
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                        ) {
-                            Text(
-                                text = "$codec ${sr / 1000}k",
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 11.sp,
-                                color = if (active) SonoraColors.HiResGold else SonoraColors.StoneMuted
-                            )
-                        }
-                    }
-                }
-
                 Button(
                     onClick = {
                         if (streamUrl.isNotBlank()) {
-                            onAddCustomStream(
-                                streamTitle,
-                                streamArtist,
-                                streamUrl,
-                                streamCodec,
-                                streamSampleRate,
-                                if (streamCodec == "MP3") 16 else 24
-                            )
-                            streamUrl = ""
-                            streamTitle = ""
-                            streamArtist = ""
+                            onAddCustomStream(streamTitle, streamArtist, streamUrl, streamCodec, streamSampleRate, 24)
+                            streamUrl = ""; streamTitle = ""; streamArtist = ""
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = SonoraColors.Alabaster,
-                        contentColor = SonoraColors.Obsidian
-                    ),
+                    colors = ButtonDefaults.buttonColors(containerColor = SonoraColors.SignalCoral, contentColor = Color.Black),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Icon(Icons.Rounded.GraphicEq, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -605,14 +487,7 @@ fun StreamingScreen(
         }
 
         if (remoteTracks.isNotEmpty()) {
-            item {
-                Text(
-                    text = "Daftar Stream (${remoteTracks.size})",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = SonoraColors.Alabaster
-                )
-            }
-            items(remoteTracks, key = { it.id }) { track ->
+            items(remoteTracks, key = { "ext_${it.id}" }) { track ->
                 TrackListItem(
                     track = track,
                     isActive = currentTrack?.id == track.id,
@@ -626,7 +501,5 @@ fun StreamingScreen(
                 )
             }
         }
-
-        item { Spacer(modifier = Modifier.height(16.dp)) }
     }
 }

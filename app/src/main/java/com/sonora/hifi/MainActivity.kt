@@ -2,9 +2,11 @@ package com.sonora.hifi
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.graphics.Color as AndroidColor
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -15,11 +17,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -28,7 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
-import androidx.compose.material.icons.rounded.Podcasts
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -45,6 +45,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -58,21 +59,25 @@ import com.sonora.hifi.ui.screens.EqualizerScreen
 import com.sonora.hifi.ui.screens.HomeScreen
 import com.sonora.hifi.ui.screens.LibraryScreen
 import com.sonora.hifi.ui.screens.NowPlayingScreen
-import com.sonora.hifi.ui.screens.StreamingScreen
+import com.sonora.hifi.ui.screens.SearchScreen
+import com.sonora.hifi.ui.screens.StreamSourcesSheet
 import com.sonora.hifi.ui.theme.SonoraColors
 import com.sonora.hifi.ui.theme.SonoraTheme
 
 private enum class MainTab(val label: String) {
     HOME("Beranda"),
+    SEARCH("Cari"),
     LIBRARY("Koleksi"),
-    EQUALIZER("Equalizer"),
-    STREAM("Stream")
+    EQUALIZER("Equalizer")
 }
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(AndroidColor.parseColor("#121212"))
+        )
         setContent {
             SonoraTheme {
                 SonoraAppRoot()
@@ -86,6 +91,7 @@ fun SonoraAppRoot(vm: SonoraViewModel = viewModel()) {
     val context = LocalContext.current
 
     val tracks by vm.tracks.collectAsState()
+    val searchResults by vm.searchResults.collectAsState()
     val playlists by vm.playlists.collectAsState()
     val likedIds by vm.likedIds.collectAsState()
     val eqState by vm.eqState.collectAsState()
@@ -102,12 +108,14 @@ fun SonoraAppRoot(vm: SonoraViewModel = viewModel()) {
     val offlineOnlyMode by vm.offlineOnlyMode.collectAsState()
     val carModeOverride by vm.carModeOverride.collectAsState()
     val statusToast by vm.statusToast.collectAsState()
+    val isSearching by vm.isSearching.collectAsState()
     val navidromeBusy by vm.navidromeSyncBusy.collectAsState()
     val navidromeMsg by vm.navidromeStatusMsg.collectAsState()
     val spectrumBars by vm.spectrumBars.collectAsState()
 
     var currentTab by remember { mutableStateOf(MainTab.HOME) }
     var showNowPlaying by remember { mutableStateOf(false) }
+    var showStreamSources by remember { mutableStateOf(false) }
 
     val audioPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         Manifest.permission.READ_MEDIA_AUDIO
@@ -124,7 +132,6 @@ fun SonoraAppRoot(vm: SonoraViewModel = viewModel()) {
         vm.refreshHardwareDetection()
     }
 
-    // Request runtime permissions cleanly once on startup if missing
     LaunchedEffect(Unit) {
         val needed = buildList {
             if (ContextCompat.checkSelfPermission(context, audioPermission) != PackageManager.PERMISSION_GRANTED) {
@@ -161,40 +168,48 @@ fun SonoraAppRoot(vm: SonoraViewModel = viewModel()) {
         Scaffold(
             containerColor = SonoraColors.Obsidian,
             bottomBar = {
-                Column(modifier = Modifier.navigationBarsPadding()) {
+                Column(
+                    modifier = Modifier
+                        .background(SonoraColors.Obsidian)
+                        .navigationBarsPadding()
+                ) {
                     currentTrack?.let { activeTrack ->
                         val frac = if (durationMs > 0) positionMs.toFloat() / durationMs.toFloat() else 0f
                         MiniPlayerBar(
                             track = activeTrack,
                             isPlaying = isPlaying,
+                            isLiked = activeTrack.id in likedIds,
                             progressFraction = frac,
                             deviceName = deviceStatus.deviceName,
                             onTogglePlay = { vm.togglePlayPause() },
-                            onNext = { vm.skipNext() },
+                            onToggleLike = { vm.toggleLike(activeTrack.id) },
                             onOpenNowPlaying = { showNowPlaying = true }
                         )
                     }
 
                     NavigationBar(
-                        containerColor = SonoraColors.SurfaceDark,
+                        containerColor = SonoraColors.Obsidian,
                         tonalElevation = 0.dp
                     ) {
                         MainTab.entries.forEach { tab ->
                             val icon = when (tab) {
                                 MainTab.HOME -> Icons.Rounded.Home
+                                MainTab.SEARCH -> Icons.Rounded.Search
                                 MainTab.LIBRARY -> Icons.Rounded.LibraryMusic
                                 MainTab.EQUALIZER -> Icons.Rounded.GraphicEq
-                                MainTab.STREAM -> Icons.Rounded.Podcasts
                             }
                             NavigationBarItem(
                                 selected = currentTab == tab,
-                                onClick = { currentTab = tab },
+                                onClick = {
+                                    currentTab = tab
+                                    showStreamSources = false
+                                },
                                 icon = { Icon(icon, contentDescription = tab.label) },
                                 label = { Text(tab.label, fontSize = 11.sp, fontWeight = FontWeight.Medium) },
                                 colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = SonoraColors.SignalCoral,
-                                    selectedTextColor = SonoraColors.SignalCoral,
-                                    indicatorColor = SonoraColors.SignalCoral.copy(alpha = 0.14f),
+                                    selectedIconColor = Color.White,
+                                    selectedTextColor = Color.White,
+                                    indicatorColor = Color.Transparent,
                                     unselectedIconColor = SonoraColors.StoneMuted,
                                     unselectedTextColor = SonoraColors.StoneMuted
                                 )
@@ -210,58 +225,8 @@ fun SonoraAppRoot(vm: SonoraViewModel = viewModel()) {
                     .statusBarsPadding()
                     .padding(innerPadding)
             ) {
-                when (currentTab) {
-                    MainTab.HOME -> HomeScreen(
-                        tracks = tracks,
-                        playlists = playlists,
-                        currentTrack = currentTrack,
-                        isPlaying = isPlaying,
-                        likedIds = likedIds,
-                        downloadProgress = downloadProgress,
-                        deviceStatus = deviceStatus,
-                        offlineOnlyMode = offlineOnlyMode,
-                        onToggleOfflineOnly = { vm.toggleOfflineOnlyMode() },
-                        onRefreshHardware = { vm.refreshHardwareDetection() },
-                        onToggleCarMode = { vm.toggleCarModeManual() },
-                        onPlayTrack = { track, q -> vm.playTrack(track, q) },
-                        onToggleLike = { vm.toggleLike(it) },
-                        onDownloadOffline = { vm.downloadOffline(it) },
-                        onRemoveOffline = { vm.removeOffline(it) },
-                        onOpenEqualizer = { currentTab = MainTab.EQUALIZER }
-                    )
-
-                    MainTab.LIBRARY -> LibraryScreen(
-                        tracks = tracks,
-                        playlists = playlists,
-                        currentTrack = currentTrack,
-                        isPlaying = isPlaying,
-                        likedIds = likedIds,
-                        downloadProgress = downloadProgress,
-                        onScanLocalAudio = {
-                            if (ContextCompat.checkSelfPermission(context, audioPermission) == PackageManager.PERMISSION_GRANTED) {
-                                vm.scanLocalFiles()
-                            } else {
-                                permLauncher.launch(arrayOf(audioPermission))
-                            }
-                        },
-                        onCreatePlaylist = { name, desc -> vm.createPlaylist(name, desc) },
-                        onPlayTrack = { track, q -> vm.playTrack(track, q) },
-                        onToggleLike = { vm.toggleLike(it) },
-                        onDownloadOffline = { vm.downloadOffline(it) },
-                        onRemoveOffline = { vm.removeOffline(it) }
-                    )
-
-                    MainTab.EQUALIZER -> EqualizerScreen(
-                        eqState = eqState,
-                        deviceStatus = deviceStatus,
-                        onToggleEq = { vm.setEqEnabled(it) },
-                        onToggleAutoSwitch = { vm.setAutoSwitchEq(it) },
-                        onSelectPreset = { vm.selectEqPreset(it) },
-                        onUpdateBand = { idx, db -> vm.updateEqBand(idx, db) },
-                        onUpdatePreAmp = { vm.updatePreAmp(it) }
-                    )
-
-                    MainTab.STREAM -> StreamingScreen(
+                if (showStreamSources) {
+                    StreamSourcesSheet(
                         config = navidromeConfig,
                         tracks = tracks,
                         currentTrack = currentTrack,
@@ -270,6 +235,8 @@ fun SonoraAppRoot(vm: SonoraViewModel = viewModel()) {
                         downloadProgress = downloadProgress,
                         syncBusy = navidromeBusy,
                         syncStatusMsg = navidromeMsg,
+                        onClose = { showStreamSources = false },
+                        onSavePipedUrl = { vm.updatePipedInstance(it) },
                         onSyncNavidrome = { vm.syncNavidrome(it) },
                         onAddCustomStream = { t, a, u, c, sr, bd ->
                             vm.addCustomStream(t, a, u, c, sr, bd)
@@ -279,6 +246,75 @@ fun SonoraAppRoot(vm: SonoraViewModel = viewModel()) {
                         onDownloadOffline = { vm.downloadOffline(it) },
                         onRemoveOffline = { vm.removeOffline(it) }
                     )
+                } else {
+                    when (currentTab) {
+                        MainTab.HOME -> HomeScreen(
+                            tracks = tracks,
+                            playlists = playlists,
+                            currentTrack = currentTrack,
+                            isPlaying = isPlaying,
+                            likedIds = likedIds,
+                            downloadProgress = downloadProgress,
+                            deviceStatus = deviceStatus,
+                            offlineOnlyMode = offlineOnlyMode,
+                            onToggleOfflineOnly = { vm.toggleOfflineOnlyMode() },
+                            onRefreshStreams = { vm.refreshStreams() },
+                            onRefreshHardware = { vm.refreshHardwareDetection() },
+                            onToggleCarMode = { vm.toggleCarModeManual() },
+                            onPlayTrack = { track, q -> vm.playTrack(track, q) },
+                            onToggleLike = { vm.toggleLike(it) },
+                            onDownloadOffline = { vm.downloadOffline(it) },
+                            onRemoveOffline = { vm.removeOffline(it) },
+                            onOpenEqualizer = { currentTab = MainTab.EQUALIZER }
+                        )
+
+                        MainTab.SEARCH -> SearchScreen(
+                            searchResults = searchResults,
+                            allTracks = tracks,
+                            currentTrack = currentTrack,
+                            isPlaying = isPlaying,
+                            likedIds = likedIds,
+                            downloadProgress = downloadProgress,
+                            isSearching = isSearching,
+                            onSearch = { q, g -> vm.searchMusic(q, g) },
+                            onPlayTrack = { track, q -> vm.playTrack(track, q) },
+                            onToggleLike = { vm.toggleLike(it) },
+                            onDownloadOffline = { vm.downloadOffline(it) },
+                            onRemoveOffline = { vm.removeOffline(it) }
+                        )
+
+                        MainTab.LIBRARY -> LibraryScreen(
+                            tracks = tracks,
+                            playlists = playlists,
+                            currentTrack = currentTrack,
+                            isPlaying = isPlaying,
+                            likedIds = likedIds,
+                            downloadProgress = downloadProgress,
+                            onScanLocalAudio = {
+                                if (ContextCompat.checkSelfPermission(context, audioPermission) == PackageManager.PERMISSION_GRANTED) {
+                                    vm.scanLocalFiles()
+                                } else {
+                                    permLauncher.launch(arrayOf(audioPermission))
+                                }
+                            },
+                            onCreatePlaylist = { name, desc -> vm.createPlaylist(name, desc) },
+                            onOpenStreamSources = { showStreamSources = true },
+                            onPlayTrack = { track, q -> vm.playTrack(track, q) },
+                            onToggleLike = { vm.toggleLike(it) },
+                            onDownloadOffline = { vm.downloadOffline(it) },
+                            onRemoveOffline = { vm.removeOffline(it) }
+                        )
+
+                        MainTab.EQUALIZER -> EqualizerScreen(
+                            eqState = eqState,
+                            deviceStatus = deviceStatus,
+                            onToggleEq = { vm.setEqEnabled(it) },
+                            onToggleAutoSwitch = { vm.setAutoSwitchEq(it) },
+                            onSelectPreset = { vm.selectEqPreset(it) },
+                            onUpdateBand = { idx, db -> vm.updateEqBand(idx, db) },
+                            onUpdatePreAmp = { vm.updatePreAmp(it) }
+                        )
+                    }
                 }
             }
         }
@@ -338,19 +374,17 @@ fun SonoraAppRoot(vm: SonoraViewModel = viewModel()) {
             }
         }
 
-        // Floating Toast Feedback
         statusToast?.let { msg ->
             Box(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
-                    .padding(top = 10.dp, start = 20.dp, end = 20.dp)
+                    .padding(top = 12.dp, start = 20.dp, end = 20.dp)
                     .clip(RoundedCornerShape(20.dp))
-                    .background(SonoraColors.SurfaceElevated)
-                    .border(1.dp, SonoraColors.SignalCoral.copy(alpha = 0.5f), RoundedCornerShape(20.dp))
+                    .background(Color.White)
                     .padding(horizontal = 16.dp, vertical = 9.dp)
             ) {
-                Text(text = msg, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = SonoraColors.Alabaster)
+                Text(text = msg, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.Black)
             }
         }
     }

@@ -23,6 +23,7 @@ class SonoraRepository(private val context: Context) {
     private val storeFile = File(context.filesDir, "sonora_store.json")
     private val localScanner = LocalAudioScanner(context)
     private val navidromeClient = NavidromeClient()
+    private val streamClient = AdFreeStreamClient()
     val downloadManager = OfflineDownloadManager(context)
 
     private var persisted = loadStore()
@@ -30,10 +31,10 @@ class SonoraRepository(private val context: Context) {
     private val demoTracks = listOf(
         Track(
             id = "demo_kemang_96k",
-            title = "Hujan di Kemang (Studio Master)",
+            title = "Hujan di Kemang",
             artist = "Senja & Kopi",
-            album = "Nocturne 96kHz Sessions",
-            genre = "Lo-Fi Hi-Res",
+            album = "Nocturne 96kHz",
+            genre = "Lo-Fi",
             durationMs = 8000L,
             sourceType = TrackSourceType.DEMO_HIRES,
             uri = "asset:///demo/kemang_rain_96k.wav",
@@ -41,20 +42,20 @@ class SonoraRepository(private val context: Context) {
             sampleRateHz = 96000,
             codec = "WAV",
             bitrateKbps = 4608,
-            accentHex = 0xFFE85D2AL,
-            secondaryHex = 0xFF1F242DL,
+            accentHex = 0xFF1DB954L,
+            secondaryHex = 0xFF123228L,
             lyrics = listOf(
                 "24-bit / 96 kHz Master PCM Signal",
                 "Rintik hujan jatuh di kaca jendela",
                 "Secangkir kopi hangat menemani malam",
-                "Biarkan nada analog menenangkan pikiranmu"
+                "Biarkan nada hangat menenangkan pikiranmu"
             )
         ),
         Track(
             id = "demo_neon_48k",
             title = "Neon Jakarta 1988",
             artist = "Kavinsky Nusantara",
-            album = "Analog Tape Masters",
+            album = "Analog Tape",
             genre = "Synthwave",
             durationMs = 10000L,
             sourceType = TrackSourceType.DEMO_HIRES,
@@ -63,8 +64,8 @@ class SonoraRepository(private val context: Context) {
             sampleRateHz = 48000,
             codec = "WAV",
             bitrateKbps = 2304,
-            accentHex = 0xFFF59E0BL,
-            secondaryHex = 0xFF281D1EL,
+            accentHex = 0xFFE13300L,
+            secondaryHex = 0xFF331814L,
             lyrics = listOf(
                 "Melaju kencang di jalan layang tengah malam",
                 "Lampu neon memantul di kap mobil klasik",
@@ -76,7 +77,7 @@ class SonoraRepository(private val context: Context) {
             title = "Pagi di Ubud",
             artist = "Raka Pratama",
             album = "Acoustic Chamber",
-            genre = "Akustik",
+            genre = "Acoustic",
             durationMs = 10000L,
             sourceType = TrackSourceType.DEMO_HIRES,
             uri = "asset:///demo/ubud_morning_48k.wav",
@@ -84,8 +85,8 @@ class SonoraRepository(private val context: Context) {
             sampleRateHz = 48000,
             codec = "WAV",
             bitrateKbps = 2304,
-            accentHex = 0xFF22C55EL,
-            secondaryHex = 0xFF1B2721L,
+            accentHex = 0xFF148A08L,
+            secondaryHex = 0xFF162C19L,
             lyrics = listOf(
                 "Embun pagi menyapa dedaunan hijau",
                 "Petikan harmoni mengalun pelan",
@@ -96,8 +97,8 @@ class SonoraRepository(private val context: Context) {
             id = "demo_menteng_48k",
             title = "Blue Note Menteng",
             artist = "Trio Sudirman",
-            album = "Late Night Sessions",
-            genre = "Jazz Malam",
+            album = "Late Night Jazz",
+            genre = "Jazz",
             durationMs = 10000L,
             sourceType = TrackSourceType.DEMO_HIRES,
             uri = "asset:///demo/menteng_jazz_48k.wav",
@@ -105,8 +106,8 @@ class SonoraRepository(private val context: Context) {
             sampleRateHz = 48000,
             codec = "WAV",
             bitrateKbps = 2304,
-            accentHex = 0xFF38BDF8L,
-            secondaryHex = 0xFF1B222BL,
+            accentHex = 0xFF477D95L,
+            secondaryHex = 0xFF172732L,
             lyrics = listOf(
                 "Lampu temaram di sudut ruang jazz",
                 "Akord tujuh mengalun penuh kehangatan",
@@ -117,9 +118,14 @@ class SonoraRepository(private val context: Context) {
 
     private var localTracks: List<Track> = emptyList()
     private var navidromeTracks: List<Track> = emptyList()
+    private var liveStreamTracks: List<Track> = persisted.cachedStreamTracks
+    private var remotePlaylists: List<Playlist> = emptyList()
 
     private val _tracks = MutableStateFlow<List<Track>>(emptyList())
     val tracks: StateFlow<List<Track>> = _tracks.asStateFlow()
+
+    private val _searchResults = MutableStateFlow<List<Track>>(emptyList())
+    val searchResults: StateFlow<List<Track>> = _searchResults.asStateFlow()
 
     private val _playlists = MutableStateFlow<List<Playlist>>(emptyList())
     val playlists: StateFlow<List<Playlist>> = _playlists.asStateFlow()
@@ -139,23 +145,25 @@ class SonoraRepository(private val context: Context) {
                 playlists = listOf(
                     Playlist(
                         id = "pl_master",
-                        name = "Studio Master 24-Bit",
-                        description = "Koleksi rekaman lossless bawaan siap putar offline.",
-                        trackIds = demoTracks.map { it.id }
+                        name = "Hi-Res Master Mix",
+                        description = "Kualitas 24-bit WAV siap dengar offline.",
+                        trackIds = demoTracks.map { it.id },
+                        accentHex = 0xFF1DB954L
                     ),
                     Playlist(
                         id = "pl_drive",
                         name = "Night Drive",
-                        description = "Tuning optimal untuk head unit mobil & EarPods.",
-                        trackIds = listOf("demo_neon_48k", "demo_menteng_48k", "demo_kemang_96k")
+                        description = "Nuansa malam untuk perjalanan & Car Audio.",
+                        trackIds = listOf("demo_neon_48k", "demo_menteng_48k", "demo_kemang_96k"),
+                        accentHex = 0xFFE13300L
                     )
                 ),
                 likedTrackIds = listOf("demo_kemang_96k", "demo_menteng_48k")
             )
             saveStore()
         }
-        _playlists.value = persisted.playlists
         _likedIds.value = persisted.likedTrackIds.toSet()
+        rebuildPlaylists()
         rebuildTrackList()
     }
 
@@ -178,9 +186,13 @@ class SonoraRepository(private val context: Context) {
         }
     }
 
+    private fun rebuildPlaylists() {
+        _playlists.value = persisted.playlists + remotePlaylists
+    }
+
     private fun rebuildTrackList() {
         val offlineMap = persisted.offlinePaths
-        val merged = (demoTracks + localTracks + navidromeTracks + persisted.customTracks)
+        val merged = (liveStreamTracks + demoTracks + localTracks + navidromeTracks + persisted.customTracks)
             .distinctBy { it.id }
             .map { track ->
                 val savedPath = offlineMap[track.id]
@@ -193,6 +205,62 @@ class SonoraRepository(private val context: Context) {
         _tracks.value = merged
     }
 
+    suspend fun refreshAdFreeDiscovery(): Int {
+        val bundle = streamClient.fetchHomeDiscovery()
+        if (bundle.trendingTracks.isNotEmpty()) {
+            liveStreamTracks = bundle.trendingTracks
+            persisted = persisted.copy(cachedStreamTracks = bundle.trendingTracks.take(20))
+            saveStore()
+        }
+        if (bundle.featuredPlaylists.isNotEmpty()) {
+            remotePlaylists = bundle.featuredPlaylists
+            rebuildPlaylists()
+        }
+        rebuildTrackList()
+        return bundle.trendingTracks.size
+    }
+
+    suspend fun searchStreamingAndLocal(query: String, genre: String? = null): List<Track> {
+        val remote = if (query.isBlank() && genre.isNullOrBlank()) {
+            emptyList()
+        } else {
+            streamClient.searchTracks(
+                query = query,
+                genre = genre,
+                pipedBaseUrl = persisted.navidromeConfig.pipedInstanceUrl
+            )
+        }
+        val localMatches = if (query.isBlank()) {
+            emptyList()
+        } else {
+            _tracks.value.filter {
+                it.title.contains(query, true) ||
+                    it.artist.contains(query, true) ||
+                    it.genre.contains(query, true)
+            }
+        }
+        val offlineMap = persisted.offlinePaths
+        val combined = (localMatches + remote)
+            .distinctBy { it.id }
+            .map { track ->
+                val savedPath = offlineMap[track.id]
+                if (savedPath != null && File(savedPath).exists()) track.copy(localOfflinePath = savedPath) else track
+            }
+        _searchResults.value = combined
+        return combined
+    }
+
+    suspend fun resolvePlayableTrack(track: Track): Track {
+        if (track.sourceType == TrackSourceType.PIPED_STREAM && track.localOfflinePath == null) {
+            val vid = track.uri.removePrefix("piped://")
+            val resolved = streamClient.resolvePipedStreamUri(persisted.navidromeConfig.pipedInstanceUrl, vid)
+            if (!resolved.isNullOrBlank()) {
+                return track.copy(uri = resolved, streamUrl = resolved)
+            }
+        }
+        return track
+    }
+
     suspend fun refreshLocalAudio(): Int {
         localTracks = localScanner.scanDeviceAudio()
         rebuildTrackList()
@@ -203,12 +271,22 @@ class SonoraRepository(private val context: Context) {
         persisted = persisted.copy(navidromeConfig = config)
         _navidromeConfig.value = config
         saveStore()
+        if (config.serverUrl.isBlank()) {
+            return NavidromeSyncResult(true, "Pengaturan disimpan.")
+        }
         val result = navidromeClient.syncServerTracks(config)
         if (result.success) {
             navidromeTracks = result.tracks
             rebuildTrackList()
         }
         return result
+    }
+
+    fun updatePipedInstance(url: String) {
+        val updated = persisted.navidromeConfig.copy(pipedInstanceUrl = url.trim())
+        persisted = persisted.copy(navidromeConfig = updated)
+        _navidromeConfig.value = updated
+        saveStore()
     }
 
     fun addCustomStreamTrack(
@@ -221,7 +299,7 @@ class SonoraRepository(private val context: Context) {
     ): Track {
         val track = Track(
             id = "stream_${System.currentTimeMillis()}",
-            title = title.ifBlank { "Custom Hi-Res Stream" },
+            title = title.ifBlank { "Custom Stream" },
             artist = artist.ifBlank { "Live Stream" },
             album = "Stream URL",
             genre = "Hi-Res Stream",
@@ -233,8 +311,8 @@ class SonoraRepository(private val context: Context) {
             sampleRateHz = sampleRateHz,
             codec = codec,
             bitrateKbps = if (codec in setOf("FLAC", "WAV", "ALAC")) 2304 else 320,
-            accentHex = 0xFFE85D2AL,
-            secondaryHex = 0xFF20222CL
+            accentHex = 0xFF1DB954L,
+            secondaryHex = 0xFF1C1F26L
         )
         persisted = persisted.copy(customTracks = persisted.customTracks + track)
         saveStore()
@@ -243,9 +321,20 @@ class SonoraRepository(private val context: Context) {
     }
 
     suspend fun downloadTrackOffline(track: Track): Result<String> {
-        val res = downloadManager.downloadTrack(track)
+        val resolved = resolvePlayableTrack(track)
+        val res = downloadManager.downloadTrack(resolved)
         res.onSuccess { path ->
-            persisted = persisted.copy(offlinePaths = persisted.offlinePaths + (track.id to path))
+            val extraCache = if (persisted.cachedStreamTracks.none { it.id == resolved.id } &&
+                resolved.sourceType in setOf(TrackSourceType.AUDIUS_STREAM, TrackSourceType.PIPED_STREAM)
+            ) {
+                persisted.cachedStreamTracks + resolved
+            } else {
+                persisted.cachedStreamTracks
+            }
+            persisted = persisted.copy(
+                offlinePaths = persisted.offlinePaths + (resolved.id to path),
+                cachedStreamTracks = extraCache
+            )
             saveStore()
             rebuildTrackList()
         }
@@ -271,12 +360,13 @@ class SonoraRepository(private val context: Context) {
         val pl = Playlist(
             id = "pl_${System.currentTimeMillis()}",
             name = name.trim(),
-            description = description.trim().ifBlank { "Playlist Hi-Fi kustom" },
-            trackIds = listOfNotNull(initialTrackId)
+            description = description.trim().ifBlank { "Playlist kustom" },
+            trackIds = listOfNotNull(initialTrackId),
+            accentHex = 0xFF1DB954L
         )
         val updated = persisted.playlists + pl
         persisted = persisted.copy(playlists = updated)
-        _playlists.value = updated
+        rebuildPlaylists()
         saveStore()
     }
 
@@ -287,7 +377,7 @@ class SonoraRepository(private val context: Context) {
             } else pl
         }
         persisted = persisted.copy(playlists = updated)
-        _playlists.value = updated
+        rebuildPlaylists()
         saveStore()
     }
 

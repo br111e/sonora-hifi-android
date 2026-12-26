@@ -11,24 +11,24 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
 object SonoraColors {
-    val Obsidian = Color(0xFF0A0A0C)
-    val SurfaceDark = Color(0xFF131317)
-    val SurfaceElevated = Color(0xFF1A1A20)
-    val Hairline = Color(0xFF272730)
-    val Alabaster = Color(0xFFF3F2EE)
-    val StoneMuted = Color(0xFF8E8E98)
-    val StoneDim = Color(0xFF5A5A64)
-    val SignalCoral = Color(0xFFE85D2A)
-    val HiResGold = Color(0xFFF59E0B)
-    val HardwareLive = Color(0xFF22C55E)
-    val AppleSilver = Color(0xFFD4D4D8)
+    val Obsidian = Color(0xFF121212)       // Spotify true deep matte charcoal
+    val SurfaceDark = Color(0xFF181818)    // Elevated surface
+    val SurfaceElevated = Color(0xFF282828)// Interactive tile / pill surface
+    val Hairline = Color(0xFF2E2E32)
+    val Alabaster = Color(0xFFFFFFFF)
+    val StoneMuted = Color(0xFFB3B3B3)
+    val StoneDim = Color(0xFF727272)
+    val SignalCoral = Color(0xFF1ED760)    // Spotify vibrant emerald primary accent
+    val HiResGold = Color(0xFFF5B841)
+    val HardwareLive = Color(0xFF1ED760)
+    val AppleSilver = Color(0xFFE4E4E7)
     val CarBlue = Color(0xFF38BDF8)
     val DangerRed = Color(0xFFEF4444)
 }
 
-private val StudioDarkColorScheme = darkColorScheme(
+private val SpotifyDarkColorScheme = darkColorScheme(
     primary = SonoraColors.SignalCoral,
-    onPrimary = Color(0xFF0A0A0C),
+    onPrimary = Color(0xFF000000),
     secondary = SonoraColors.Alabaster,
     onSecondary = SonoraColors.Obsidian,
     background = SonoraColors.Obsidian,
@@ -41,19 +41,19 @@ private val StudioDarkColorScheme = darkColorScheme(
     error = SonoraColors.DangerRed
 )
 
-private val StudioTypography = Typography(
+private val SpotifyTypography = Typography(
     headlineLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Bold,
-        fontSize = 26.sp,
-        lineHeight = 32.sp,
+        fontSize = 24.sp,
+        lineHeight = 30.sp,
         letterSpacing = (-0.5).sp
     ),
     headlineMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Bold,
         fontSize = 20.sp,
-        lineHeight = 26.sp,
+        lineHeight = 25.sp,
         letterSpacing = (-0.3).sp
     ),
     titleMedium = TextStyle(
@@ -73,15 +73,15 @@ private val StudioTypography = Typography(
         fontWeight = FontWeight.Medium,
         fontSize = 11.sp,
         lineHeight = 14.sp,
-        letterSpacing = 0.4.sp
+        letterSpacing = 0.2.sp
     )
 )
 
 @Composable
 fun SonoraTheme(content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = StudioDarkColorScheme,
-        typography = StudioTypography,
+        colorScheme = SpotifyDarkColorScheme,
+        typography = SpotifyTypography,
         content = content
     )
 }
