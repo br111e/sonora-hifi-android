@@ -45,9 +45,14 @@ class AdFreeStreamClient {
     )
 
     suspend fun fetchHomeDiscovery(): StreamDiscoveryBundle = withContext(Dispatchers.IO) {
+        // Home page: YouTube Music home feed first, Audius trending as filler.
+        val ytHome = runCatching { ytClient.homeFeed(30) }.getOrNull().orEmpty()
         val trending = fetchTracksFromEndpoint("$baseApi/tracks/trending?app_name=$appName&limit=20")
         val playlists = fetchTrendingPlaylists()
-        StreamDiscoveryBundle(trendingTracks = trending, featuredPlaylists = playlists)
+        StreamDiscoveryBundle(
+            trendingTracks = (ytHome + trending).distinctBy { it.id },
+            featuredPlaylists = playlists
+        )
     }
 
     suspend fun searchTracks(query: String, genre: String? = null, pipedBaseUrl: String = ""): List<Track> =

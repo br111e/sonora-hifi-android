@@ -519,6 +519,11 @@ class YouTubeMusicClient {
         }
     }
 
+    /** Front page discovery straight from YouTube Music home feed. */
+    suspend fun homeFeed(limit: Int = 40): List<Track> = withContext(Dispatchers.IO) {
+        runCatching { SonoraTubeClient.homeTracks(limit) }.getOrNull().orEmpty()
+    }
+
     /** Resolve the best playable audio-only stream (verified HTTP 200/206) for a YouTube video id. */
     suspend fun resolveAudio(videoId: String, customBase: String = ""): YtAudioStream? = withContext(Dispatchers.IO) {
         if (videoId.isBlank()) return@withContext null

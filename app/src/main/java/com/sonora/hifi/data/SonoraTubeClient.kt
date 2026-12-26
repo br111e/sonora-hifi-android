@@ -67,27 +67,40 @@ object SonoraTubeClient {
         result.items
             .filterIsInstance<SongItem>()
             .take(limit)
-            .map { song ->
-                Track(
-                    id = "yt_${song.id}",
-                    title = song.title,
-                    artist = song.artists.joinToString(", ") { it.name }.ifBlank { "YouTube Music" },
-                    album = song.album?.name ?: "YouTube Music (Ad-Free)",
-                    genre = "YouTube Music",
-                    durationMs = ((song.duration ?: 180).coerceAtLeast(1) * 1000L),
-                    sourceType = TrackSourceType.PIPED_STREAM,
-                    uri = "piped://${song.id}",
-                    streamUrl = "piped://${song.id}",
-                    coverUri = song.thumbnail,
-                    bitDepth = 16,
-                    sampleRateHz = 48000,
-                    codec = "AAC",
-                    bitrateKbps = 256,
-                    accentHex = 0xFFFF0033L,
-                    secondaryHex = 0xFF21171AL
-                )
-            }
+            .map(::songToTrack)
             .distinctBy { it.id }
+    }
+
+    private fun songToTrack(song: SongItem): Track = Track(
+        id = "yt_${song.id}",
+        title = song.title,
+        artist = song.artists.joinToString(", ") { it.name }.ifBlank { "YouTube Music" },
+        album = song.album?.name ?: "YouTube Music (Ad-Free)",
+        genre = "YouTube Music",
+        durationMs = ((song.duration ?: 180).coerceAtLeast(1) * 1000L),
+        sourceType = TrackSourceType.PIPED_STREAM,
+        uri = "piped://${song.id}",
+        streamUrl = "piped://${song.id}",
+        coverUri = song.thumbnail,
+        bitDepth = 16,
+        sampleRateHz = 48000,
+        codec = "AAC",
+        bitrateKbps = 256,
+        accentHex = 0xFFFF0033L,
+        secondaryHex = 0xFF21171AL
+    )
+
+    /** Home page feed scraped from YouTube Music (browse FEmusic_home), falling back to charts. */
+    suspend fun homeTracks(limit: Int = 40): List<Track> = withContext(Dispatchers.IO) {
+        ensureLocale()
+        ensureVisitorData()
+        val page = runCatching { YouTube.home().getOrNull() }.getOrNull()
+        var songs = page?.sections?.flatMap { it.items }?.filterIsInstance<SongItem>().orEmpty()
+        if (songs.size < 10) {
+            val charts = runCatching { YouTube.getChartsPage().getOrNull() }.getOrNull()
+            songs = songs + charts?.sections?.flatMap { it.items }?.filterIsInstance<SongItem>().orEmpty()
+        }
+        songs.distinctBy { it.id }.take(limit).map(::songToTrack)
     }
 
     /**
