@@ -178,7 +178,12 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
             return
         }
         val curIdx = q.indexOfFirst { it.id == _currentTrack.value?.id }
-        if (curIdx == q.lastIndex) return
+        if (curIdx == q.lastIndex) {
+            // lagu terakhir gagal -> coba rekomendasi YouTube
+            consecutiveErrors++
+            loadRelatedAndPlay(q)
+            return
+        }
         consecutiveErrors++
         skipNext()
     }
@@ -373,6 +378,11 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
         val q = activeQueue.ifEmpty { tracks.value }
         if (q.isEmpty()) return
         val curIdx = q.indexOfFirst { it.id == _currentTrack.value?.id }
+        if (!_shuffleEnabled.value && (curIdx == q.lastIndex || curIdx < 0)) {
+            // Ujung antrean: ambil rekomendasi YouTube untuk lagu terakhir (radio), jangan muter ulang file downloadan.
+            loadRelatedAndPlay(q)
+            return
+        }
         val nextIdx = if (_shuffleEnabled.value && q.size > 1) {
             (q.indices - curIdx).random()
         } else if (curIdx in 0 until q.lastIndex) {
@@ -381,6 +391,42 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
             0
         }
         playTrack(q[nextIdx], q)
+    }
+
+    private var loadingRelated = false
+
+    private fun loadRelatedAndPlay(q: List<Track>) {
+        if (loadingRelated) return
+        loadingRelated = true
+        viewModelScope.launch {
+            try {
+                val cur = _currentTrack.value ?: q.lastOrNull()
+                val vid = cur?.let { t ->
+                    when {
+                        t.uri.startsWith("piped://") -> t.uri.removePrefix("piped://")
+                        t.id.startsWith("yt_") -> t.id.removePrefix("yt_")
+                        else -> null
+                    }
+                }
+                if (cur == null || vid.isNullOrBlank()) {
+                    playTrack(q.first(), q)
+                    return@launch
+                }
+                showToast("Mencari rekomendasi untuk \"${cur.title}\"...")
+                val related = runCatching { repo.relatedTracks(vid) }.getOrNull().orEmpty()
+                val fresh = related.filter { r -> q.none { it.id == r.id } }
+                if (fresh.isEmpty()) {
+                    playTrack(q.first(), q)
+                } else {
+                    val newQueue = q + fresh
+                    activeQueue = newQueue
+                    showToast("Lanjut ke rekomendasi YouTube (${fresh.size} lagu)")
+                    playTrack(fresh.first(), newQueue)
+                }
+            } finally {
+                loadingRelated = false
+            }
+        }
     }
 
     fun skipPrev() {

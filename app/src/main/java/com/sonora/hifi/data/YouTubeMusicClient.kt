@@ -519,6 +519,11 @@ class YouTubeMusicClient {
         }
     }
 
+    /** Rekomendasi lagu terkait (radio) untuk video id. */
+    suspend fun related(videoId: String, limit: Int = 25): List<Track> = withContext(Dispatchers.IO) {
+        runCatching { SonoraTubeClient.relatedTracks(videoId, limit) }.getOrNull().orEmpty()
+    }
+
     /** Front page discovery straight from YouTube Music home feed. */
     suspend fun homeFeed(limit: Int = 40): List<Track> = withContext(Dispatchers.IO) {
         runCatching { SonoraTubeClient.homeTracks(limit) }.getOrNull().orEmpty()

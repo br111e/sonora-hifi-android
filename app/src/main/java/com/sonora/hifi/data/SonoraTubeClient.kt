@@ -2,6 +2,7 @@ package com.sonora.hifi.data
 
 import com.metrolist.innertube.YouTube
 import com.metrolist.innertube.models.SongItem
+import com.metrolist.innertube.models.WatchEndpoint
 import com.metrolist.innertube.models.YouTubeClient
 import com.metrolist.innertube.models.YouTubeLocale
 import com.sonora.hifi.model.Track
@@ -98,6 +99,21 @@ object SonoraTubeClient {
         accentHex = 0xFFFF0033L,
         secondaryHex = 0xFF21171AL
     )
+
+    /** Rekomendasi lanjutan ("Up next"/radio) dari YouTube Music untuk sebuah video. */
+    suspend fun relatedTracks(videoId: String, limit: Int = 25): List<Track> = withContext(Dispatchers.IO) {
+        if (videoId.isBlank()) return@withContext emptyList()
+        ensureLocale()
+        ensureVisitorData()
+        val res = runCatching {
+            YouTube.next(WatchEndpoint(videoId = videoId)).getOrNull()
+        }.getOrNull() ?: return@withContext emptyList()
+        res.items
+            .filter { it.id != videoId }
+            .take(limit)
+            .map(::songToTrack)
+            .distinctBy { it.id }
+    }
 
     /** Home page feed scraped from YouTube Music (browse FEmusic_home), falling back to charts. */
     suspend fun homeTracks(limit: Int = 40): List<Track> = withContext(Dispatchers.IO) {

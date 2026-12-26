@@ -178,6 +178,9 @@ class SonoraRepository(private val context: Context) {
         return bundle.trendingTracks.size
     }
 
+    suspend fun relatedTracks(videoId: String, limit: Int = 25): List<Track> =
+        streamClient.relatedTracks(videoId, limit)
+
     suspend fun searchStreamingAndLocal(query: String, genre: String? = null): List<Track> {
         val remote = if (query.isBlank() && genre.isNullOrBlank()) {
             emptyList()
