@@ -45,6 +45,7 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
     val tracks: StateFlow<List<Track>> = repo.tracks
     val searchResults: StateFlow<List<Track>> = repo.searchResults
     val playlists: StateFlow<List<Playlist>> = repo.playlists
+    val playlistTracks: StateFlow<Map<String, List<Track>>> = repo.playlistTracks
     val likedIds: StateFlow<Set<String>> = repo.likedIds
     val eqState: StateFlow<EqState> = repo.eqState
     val navidromeConfig: StateFlow<NavidromeConfig> = repo.navidromeConfig

@@ -93,6 +93,7 @@ fun SonoraAppRoot(vm: SonoraViewModel = viewModel()) {
     val tracks by vm.tracks.collectAsState()
     val searchResults by vm.searchResults.collectAsState()
     val playlists by vm.playlists.collectAsState()
+    val playlistTracks by vm.playlistTracks.collectAsState()
     val likedIds by vm.likedIds.collectAsState()
     val eqState by vm.eqState.collectAsState()
     val navidromeConfig by vm.navidromeConfig.collectAsState()
@@ -251,6 +252,7 @@ fun SonoraAppRoot(vm: SonoraViewModel = viewModel()) {
                         MainTab.HOME -> HomeScreen(
                             tracks = tracks,
                             playlists = playlists,
+                            playlistTracks = playlistTracks,
                             currentTrack = currentTrack,
                             isPlaying = isPlaying,
                             likedIds = likedIds,

@@ -130,6 +130,24 @@ class SonoraRepository(private val context: Context) {
     private val _playlists = MutableStateFlow<List<Playlist>>(emptyList())
     val playlists: StateFlow<List<Playlist>> = _playlists.asStateFlow()
 
+    /** Every track ever seen (home, search, local, playlists) so playlist trackIds always resolve. */
+    private val catalog = mutableMapOf<String, Track>()
+
+    private val _playlistTracks = MutableStateFlow<Map<String, List<Track>>>(emptyMap())
+    val playlistTracks: StateFlow<Map<String, List<Track>>> = _playlistTracks.asStateFlow()
+
+    private fun registerTracks(list: List<Track>) {
+        list.forEach { catalog[it.id] = it }
+    }
+
+    private fun applyOffline(list: List<Track>): List<Track> {
+        val offlineMap = persisted.offlinePaths
+        return list.map { track ->
+            val savedPath = offlineMap[track.id]
+            if (savedPath != null && File(savedPath).exists()) track.copy(localOfflinePath = savedPath) else track
+        }
+    }
+
     private val _likedIds = MutableStateFlow<Set<String>>(emptySet())
     val likedIds: StateFlow<Set<String>> = _likedIds.asStateFlow()
 
@@ -187,22 +205,29 @@ class SonoraRepository(private val context: Context) {
     }
 
     private fun rebuildPlaylists() {
-        _playlists.value = persisted.playlists + remotePlaylists
+        val all = persisted.playlists + remotePlaylists
+        _playlists.value = all
+        _playlistTracks.value = all.associate { pl ->
+            pl.id to applyOffline(
+                pl.trackIds.mapNotNull { id -> catalog[id] ?: _tracks.value.firstOrNull { it.id == id } }
+            )
+        }
     }
 
     private fun rebuildTrackList() {
-        val offlineMap = persisted.offlinePaths
         val merged = (liveStreamTracks + demoTracks + localTracks + navidromeTracks + persisted.customTracks)
             .distinctBy { it.id }
-            .map { track ->
-                val savedPath = offlineMap[track.id]
-                if (savedPath != null && File(savedPath).exists()) {
-                    track.copy(localOfflinePath = savedPath)
-                } else {
-                    track
-                }
-            }
-        _tracks.value = merged
+        registerTracks(merged)
+        _tracks.value = applyOffline(merged)
+        // keep playlist resolution & search results in sync with latest offline paths
+        _playlistTracks.value = _playlists.value.associate { pl ->
+            pl.id to applyOffline(
+                pl.trackIds.mapNotNull { id -> catalog[id] ?: merged.firstOrNull { it.id == id } }
+            )
+        }
+        if (_searchResults.value.isNotEmpty()) {
+            _searchResults.value = applyOffline(_searchResults.value)
+        }
     }
 
     suspend fun refreshAdFreeDiscovery(): Int {
@@ -239,13 +264,9 @@ class SonoraRepository(private val context: Context) {
                     it.genre.contains(query, true)
             }
         }
-        val offlineMap = persisted.offlinePaths
-        val combined = (localMatches + remote)
-            .distinctBy { it.id }
-            .map { track ->
-                val savedPath = offlineMap[track.id]
-                if (savedPath != null && File(savedPath).exists()) track.copy(localOfflinePath = savedPath) else track
-            }
+        val merged = (localMatches + remote).distinctBy { it.id }
+        registerTracks(merged)
+        val combined = applyOffline(merged)
         _searchResults.value = combined
         return combined
     }
@@ -345,6 +366,7 @@ class SonoraRepository(private val context: Context) {
             )
             saveStore()
             rebuildTrackList()
+            rebuildPlaylists()
         }
         return res
     }
@@ -354,6 +376,7 @@ class SonoraRepository(private val context: Context) {
         persisted = persisted.copy(offlinePaths = persisted.offlinePaths - track.id)
         saveStore()
         rebuildTrackList()
+        rebuildPlaylists()
     }
 
     fun toggleLike(trackId: String) {

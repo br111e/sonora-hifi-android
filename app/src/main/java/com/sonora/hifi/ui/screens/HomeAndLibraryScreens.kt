@@ -75,6 +75,7 @@ private enum class HomeChip(val label: String) {
 fun HomeScreen(
     tracks: List<Track>,
     playlists: List<Playlist>,
+    playlistTracks: Map<String, List<Track>> = emptyMap(),
     currentTrack: Track?,
     isPlaying: Boolean,
     likedIds: Set<String>,
@@ -184,9 +185,12 @@ fun HomeScreen(
                 val items = mutableListOf<Triple<String, String?, List<Track>>>()
                 val likedTracks = tracks.filter { it.id in likedIds }
                 items += Triple("Lagu Disukai", likedTracks.firstOrNull()?.coverUri, likedTracks.ifEmpty { tracks })
-                playlists.take(5).forEach { pl ->
-                    val plTracks = pl.trackIds.mapNotNull { id -> tracks.find { it.id == id } }.ifEmpty { tracks.take(8) }
-                    items += Triple(pl.name, pl.coverUri ?: plTracks.firstOrNull()?.coverUri, plTracks)
+                playlists.take(8).forEach { pl ->
+                    val plTracks = playlistTracks[pl.id]
+                        ?: pl.trackIds.mapNotNull { id -> tracks.find { it.id == id } }
+                    if (plTracks.isNotEmpty()) {
+                        items += Triple(pl.name, pl.coverUri ?: plTracks.firstOrNull()?.coverUri, plTracks)
+                    }
                 }
                 items.take(6)
             }
