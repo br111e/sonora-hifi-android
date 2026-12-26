@@ -332,8 +332,16 @@ fun TrackListItem(
                         modifier = Modifier.size(12.dp)
                     )
                 }
+                val srcLabel = when (track.sourceType) {
+                    TrackSourceType.AUDIUS_STREAM -> "Audius"
+                    TrackSourceType.PIPED_STREAM -> "YouTube"
+                    TrackSourceType.LOCAL -> "Lokal"
+                    TrackSourceType.DEMO_HIRES -> "Master"
+                    TrackSourceType.NAVIDROME -> "Server"
+                    TrackSourceType.CUSTOM_STREAM -> "Stream"
+                }
                 Text(
-                    text = "${track.artist} • ${track.codec}",
+                    text = "${track.artist} • $srcLabel • ${track.codec}",
                     fontSize = 12.sp,
                     color = SonoraColors.StoneMuted,
                     maxLines = 1,

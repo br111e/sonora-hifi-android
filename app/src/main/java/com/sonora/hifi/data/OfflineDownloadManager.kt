@@ -29,6 +29,11 @@ class OfflineDownloadManager(private val context: Context) {
 
     suspend fun downloadTrack(track: Track): Result<String> = withContext(Dispatchers.IO) {
         val url = track.streamUrl ?: track.uri
+        if (url.startsWith("piped://")) {
+            return@withContext Result.failure(
+                IllegalStateException("Stream YouTube diblokir (403 / anti-bot). Coba matikan VPN atau pilih lagu Audius.")
+            )
+        }
         if (!url.startsWith("http://") && !url.startsWith("https://")) {
             return@withContext Result.failure(IllegalArgumentException("Bukan URL stream HTTP"))
         }
@@ -40,11 +45,18 @@ class OfflineDownloadManager(private val context: Context) {
 
         try {
             updateProgress(track.id, 0.02f)
-            val request = Request.Builder().url(url).build()
+            val reqBuilder = Request.Builder()
+                .url(url)
+                .header("Accept", "*/*")
+            track.streamUserAgent?.takeIf { it.isNotBlank() }?.let { ua ->
+                reqBuilder.header("User-Agent", ua)
+            } ?: reqBuilder.header("User-Agent", "SonoraHiFi/1.0 (Android)")
+            val request = reqBuilder.build()
             val response = client.newCall(request).execute()
             if (!response.isSuccessful) {
                 clearProgress(track.id)
-                return@withContext Result.failure(IllegalStateException("HTTP ${response.code}"))
+                val hint = if (response.code == 403) "HTTP 403 (akses stream ditolak server/VPN)" else "HTTP ${response.code}"
+                return@withContext Result.failure(IllegalStateException(hint))
             }
 
             val body = response.body ?: run {

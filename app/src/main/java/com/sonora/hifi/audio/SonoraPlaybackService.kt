@@ -48,6 +48,23 @@ object AudioSessionBridge {
     private val _liveFormat = MutableStateFlow(LiveDecoderFormat())
     val liveFormat: StateFlow<LiveDecoderFormat> = _liveFormat.asStateFlow()
 
+    private val _playerError = MutableStateFlow<String?>(null)
+    val playerError: StateFlow<String?> = _playerError.asStateFlow()
+
+    private val urlUserAgents = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    fun registerStreamUserAgent(url: String, userAgent: String?) {
+        if (url.isNotBlank() && !userAgent.isNullOrBlank()) {
+            urlUserAgents[url] = userAgent
+        }
+    }
+
+    fun userAgentForUrl(url: String): String? = urlUserAgents[url]
+
+    fun reportError(message: String?) {
+        _playerError.value = message
+    }
+
     fun updateSession(id: Int, eqState: EqState) {
         _sessionId.value = id
         dsp.attachToSession(id, eqState)
@@ -97,6 +114,16 @@ class SonoraPlaybackService : MediaLibraryService() {
         val okHttpClient = OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
+            .addInterceptor { chain ->
+                val req = chain.request()
+                val customUa = AudioSessionBridge.userAgentForUrl(req.url.toString())
+                val updated = if (customUa != null) {
+                    req.newBuilder().header("User-Agent", customUa).build()
+                } else {
+                    req
+                }
+                chain.proceed(updated)
+            }
             .build()
 
         val httpFactory = OkHttpDataSource.Factory(okHttpClient)
@@ -134,6 +161,11 @@ class SonoraPlaybackService : MediaLibraryService() {
             override fun onAudioSessionIdChanged(audioSessionId: Int) {
                 val eq = repo?.eqState?.value ?: initialEq
                 AudioSessionBridge.updateSession(audioSessionId, eq)
+            }
+
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                val msg = error.cause?.localizedMessage ?: error.localizedMessage ?: "Gagal memutar stream"
+                AudioSessionBridge.reportError("Gagal memutar: $msg")
             }
         })
 

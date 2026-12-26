@@ -94,6 +94,7 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
     private var controller: MediaController? = null
     private var lastAutoPresetCategory: OutputDeviceCategory? = null
     private var searchJob: Job? = null
+    private var activeQueue: List<Track> = emptyList()
 
     init {
         detector.start()
@@ -101,7 +102,19 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
         connectMediaController()
         startProgressAndSpectrumLoop()
         observeAutoEqSwitch()
+        observePlayerErrors()
         loadInitialAdFreeStreams()
+    }
+
+    private fun observePlayerErrors() {
+        viewModelScope.launch {
+            AudioSessionBridge.playerError.collect { err ->
+                if (!err.isNullOrBlank()) {
+                    showToast(err)
+                    AudioSessionBridge.reportError(null)
+                }
+            }
+        }
     }
 
     private fun loadInitialAdFreeStreams() {
@@ -140,7 +153,7 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
             try {
                 val mc = future.get()
                 controller = mc
-                mc.repeatMode = _repeatMode.value
+                mc.repeatMode = if (_repeatMode.value == Player.REPEAT_MODE_ONE) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
                 mc.shuffleModeEnabled = _shuffleEnabled.value
                 mc.addListener(object : Player.Listener {
                     override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -156,6 +169,13 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
                         if (playbackState == Player.STATE_READY) {
                             val d = mc.duration
                             if (d > 0) _durationMs.value = d
+                        } else if (playbackState == Player.STATE_ENDED) {
+                            val q = activeQueue.ifEmpty { tracks.value }
+                            val idx = q.indexOfFirst { it.id == _currentTrack.value?.id }
+                            val hasMore = idx in 0 until q.lastIndex
+                            if (_repeatMode.value == Player.REPEAT_MODE_ALL || hasMore) {
+                                skipNext()
+                            }
                         }
                     }
                 })
@@ -218,36 +238,44 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
             return
         }
         viewModelScope.launch {
+            if (track.uri.startsWith("piped://") && track.localOfflinePath == null) {
+                showToast("Memuat stream...")
+            }
             val resolvedSelected = repo.resolvePlayableTrack(track)
+            if (resolvedSelected.uri.startsWith("piped://") && resolvedSelected.localOfflinePath == null) {
+                showToast("Stream YouTube diblokir (HTTP 403 / anti-bot). Coba matikan VPN atau putar lagu Audius / Lokal.")
+                return@launch
+            }
+
             val filteredQueue = if (_offlineOnlyMode.value) {
                 queueTracks.filter { it.isOfflineAvailable }
             } else {
                 queueTracks
             }.ifEmpty { listOf(resolvedSelected) }
 
-            val startIdx = filteredQueue.indexOfFirst { it.id == resolvedSelected.id }.coerceAtLeast(0)
+            activeQueue = filteredQueue.map { if (it.id == resolvedSelected.id) resolvedSelected else it }
+
             _currentTrack.value = resolvedSelected
             _durationMs.value = resolvedSelected.durationMs
 
-            val mediaItems = filteredQueue.mapIndexed { idx, rawTrack ->
-                val t = if (idx == startIdx) resolvedSelected else rawTrack
-                val playableUri = t.localOfflinePath?.let { "file://$it" } ?: t.uri
-                MediaItem.Builder()
-                    .setMediaId(t.id)
-                    .setUri(playableUri)
-                    .setMediaMetadata(
-                        MediaMetadata.Builder()
-                            .setTitle(t.title)
-                            .setArtist(t.artist)
-                            .setAlbumTitle(t.album)
-                            .setArtworkUri(t.coverUri?.let { Uri.parse(it) })
-                            .build()
-                    )
-                    .build()
-            }
+            val playableUri = resolvedSelected.localOfflinePath?.let { "file://$it" } ?: resolvedSelected.uri
+            AudioSessionBridge.registerStreamUserAgent(playableUri, resolvedSelected.streamUserAgent)
+
+            val mediaItem = MediaItem.Builder()
+                .setMediaId(resolvedSelected.id)
+                .setUri(playableUri)
+                .setMediaMetadata(
+                    MediaMetadata.Builder()
+                        .setTitle(resolvedSelected.title)
+                        .setArtist(resolvedSelected.artist)
+                        .setAlbumTitle(resolvedSelected.album)
+                        .setArtworkUri(resolvedSelected.coverUri?.let { Uri.parse(it) })
+                        .build()
+                )
+                .build()
 
             controller?.let { mc ->
-                mc.setMediaItems(mediaItems, startIdx, 0L)
+                mc.setMediaItems(listOf(mediaItem), 0, 0L)
                 mc.prepare()
                 mc.play()
             }
@@ -269,16 +297,30 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun skipNext() {
-        controller?.let { if (it.hasNextMediaItem()) it.seekToNextMediaItem() else it.seekTo(0, 0L) }
+        val q = activeQueue.ifEmpty { tracks.value }
+        if (q.isEmpty()) return
+        val curIdx = q.indexOfFirst { it.id == _currentTrack.value?.id }
+        val nextIdx = if (_shuffleEnabled.value && q.size > 1) {
+            (q.indices - curIdx).random()
+        } else if (curIdx in 0 until q.lastIndex) {
+            curIdx + 1
+        } else {
+            0
+        }
+        playTrack(q[nextIdx], q)
     }
 
     fun skipPrev() {
-        val mc = controller ?: return
-        if (mc.currentPosition > 3500L) {
+        val mc = controller
+        if (mc != null && mc.currentPosition > 3500L) {
             mc.seekTo(0L)
-        } else if (mc.hasPreviousMediaItem()) {
-            mc.seekToPreviousMediaItem()
+            return
         }
+        val q = activeQueue.ifEmpty { tracks.value }
+        if (q.isEmpty()) return
+        val curIdx = q.indexOfFirst { it.id == _currentTrack.value?.id }
+        val prevIdx = if (curIdx > 0) curIdx - 1 else q.lastIndex
+        playTrack(q[prevIdx], q)
     }
 
     fun toggleShuffle() {
@@ -295,7 +337,7 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
             else -> Player.REPEAT_MODE_ALL
         }
         _repeatMode.value = next
-        controller?.repeatMode = next
+        controller?.repeatMode = if (next == Player.REPEAT_MODE_ONE) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
         val msg = when (next) {
             Player.REPEAT_MODE_ONE -> "Ulangi satu lagu"
             Player.REPEAT_MODE_ALL -> "Ulangi antrean"

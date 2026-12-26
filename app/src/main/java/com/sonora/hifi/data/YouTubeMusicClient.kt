@@ -19,7 +19,8 @@ data class YtAudioStream(
     val codec: String,
     val mimeType: String,
     val sampleRateHz: Int = 48000,
-    val bitDepth: Int = 16
+    val bitDepth: Int = 16,
+    val userAgent: String = "SonoraHiFi/1.0 (Android)"
 )
 
 /**
@@ -351,7 +352,8 @@ class YouTubeMusicClient {
                         codec = codecFromMime(mime),
                         mimeType = mime,
                         sampleRateHz = sampleRateFromMime(mime),
-                        bitDepth = 16
+                        bitDepth = 16,
+                        userAgent = c.userAgent
                     )
                     if (best == null || cand.bitrateKbps > best.bitrateKbps) best = cand
                 }
@@ -487,33 +489,59 @@ class YouTubeMusicClient {
         )
     }
 
-    /** Resolve the best audio-only stream (highest bitrate) for a YouTube video id. */
+    /** Probes CDN URL with a tiny byte-range request so HTTP 403 PO-token URLs are skipped immediately. */
+    private fun verifyStreamPlayable(url: String, userAgent: String): Boolean {
+        return try {
+            val req = Request.Builder()
+                .url(url)
+                .header("User-Agent", userAgent)
+                .header("Range", "bytes=0-1023")
+                .header("Accept", "*/*")
+                .build()
+            client.newCall(req).execute().use { resp ->
+                resp.code == 200 || resp.code == 206
+            }
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    /** Resolve the best playable audio-only stream (verified HTTP 200/206) for a YouTube video id. */
     suspend fun resolveAudio(videoId: String, customBase: String = ""): YtAudioStream? = withContext(Dispatchers.IO) {
         if (videoId.isBlank()) return@withContext null
 
-        // -1) Sonora engine: hedged multi-client InnerTube player (ANDROID_VR / VISIONOS / IOS)
-        SonoraTubeClient.resolveAudio(videoId)?.let { return@withContext it }
-        // 0) NewPipeExtractor — signature deciphering sendiri, paling robust
-        NewPipeYouTube.resolveAudio(videoId)?.let { return@withContext it }
+        // 1) Sonora InnerTube multi-client (ANDROID_VR / VISIONOS / IOS) with live HTTP 200 check
+        SonoraTubeClient.resolveAudio(videoId, ::verifyStreamPlayable)?.let { return@withContext it }
 
+        // 2) NewPipeExtractor with live HTTP 200 check
+        NewPipeYouTube.resolveAudio(videoId, ::verifyStreamPlayable)?.let { return@withContext it }
+
+        // 3) Custom or public Piped instances
         for (base in pipedCandidates(customBase)) {
             val body = getJson("$base/streams/$videoId") ?: continue
-            parsePipedStreams(body)?.let {
+            val cand = parsePipedStreams(body) ?: continue
+            if (verifyStreamPlayable(cand.url, cand.userAgent)) {
                 lastGoodPiped = base
-                return@withContext it
+                return@withContext cand
             }
         }
 
+        // 4) Public Invidious instances (direct or ?local=true proxy)
         for (base in invidiousCandidates()) {
             val body = getJson("$base/api/v1/videos/$videoId") ?: continue
-            parseInvidiousStreams(body)?.let {
+            val cand = parseInvidiousStreams(body) ?: continue
+            if (verifyStreamPlayable(cand.url, cand.userAgent)) {
                 lastGoodInvidious = base
-                return@withContext it
+                return@withContext cand
             }
         }
 
-        // Last resort: direct InnerTube player call (ANDROID_VR / IOS / ANDROID clients)
-        innerTubePlayer(videoId)
+        // 5) Direct InnerTube fallback
+        val direct = innerTubePlayer(videoId)
+        if (direct != null && verifyStreamPlayable(direct.url, direct.userAgent)) {
+            return@withContext direct
+        }
+        null
     }
 
     private fun parsePipedStreams(body: String): YtAudioStream? {

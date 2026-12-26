@@ -345,6 +345,7 @@ fun SearchScreen(
 ) {
     var query by remember { mutableStateOf("") }
     var activeGenre by remember { mutableStateOf<String?>(null) }
+    var searchSourceFilter by remember { mutableStateOf("ALL") }
 
     val browseGenres = remember {
         listOf(
@@ -457,38 +458,69 @@ fun SearchScreen(
             }
         } else {
             item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = activeGenre?.let { "Genre: $it" } ?: "Hasil untuk \"$query\"",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = SonoraColors.Alabaster
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (isSearching) {
-                            CircularProgressIndicator(modifier = Modifier.size(18.dp), color = SonoraColors.SignalCoral, strokeWidth = 2.dp)
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = activeGenre?.let { "Genre: $it" } ?: "Hasil untuk \"$query\"",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = SonoraColors.Alabaster
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (isSearching) {
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp), color = SonoraColors.SignalCoral, strokeWidth = 2.dp)
+                            }
+                            if (searchResults.any { !it.isOfflineAvailable }) {
+                                TextButton(onClick = { onDownloadAll(searchResults) }) {
+                                    Text("Unduh Semua", color = SonoraColors.SignalCoral, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
                         }
-                        if (searchResults.any { !it.isOfflineAvailable }) {
-                            TextButton(onClick = { onDownloadAll(searchResults) }) {
-                                Text("Unduh Semua", color = SonoraColors.SignalCoral, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(
+                            "ALL" to "Semua",
+                            "AUDIUS" to "Audius (Bebas Blokir)",
+                            "YOUTUBE" to "YouTube"
+                        ).forEach { (key, label) ->
+                            val selected = searchSourceFilter == key
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(20.dp))
+                                    .background(if (selected) SonoraColors.SignalCoral else SonoraColors.SurfaceElevated)
+                                    .clickable { searchSourceFilter = key }
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = label,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (selected) Color.Black else SonoraColors.Alabaster
+                                )
                             }
                         }
                     }
                 }
             }
 
-            val listToShow = searchResults.ifEmpty {
+            val baseList = searchResults.ifEmpty {
                 if (query.isNotBlank()) allTracks.filter { it.title.contains(query, true) || it.artist.contains(query, true) }
                 else emptyList()
+            }
+            val listToShow = when (searchSourceFilter) {
+                "AUDIUS" -> baseList.filter { it.sourceType == TrackSourceType.AUDIUS_STREAM }
+                "YOUTUBE" -> baseList.filter { it.sourceType == TrackSourceType.PIPED_STREAM }
+                else -> baseList
             }
 
             if (listToShow.isEmpty() && !isSearching) {
                 item {
                     Text(
-                        text = "Belum ditemukan hasil. Coba kata kunci lain atau periksa koneksi internet.",
+                        text = "Belum ditemukan hasil. Coba kata kunci lain atau ubah filter sumber.",
                         fontSize = 13.sp,
                         color = SonoraColors.StoneMuted
                     )

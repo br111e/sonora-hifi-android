@@ -146,31 +146,50 @@ object NewPipeYouTube {
     }
 
     /** Resolve the highest-bitrate audio stream for a YouTube video id via NewPipeExtractor. */
-    suspend fun resolveAudio(videoId: String): YtAudioStream? = withContext(Dispatchers.IO) {
+    suspend fun resolveAudio(
+        videoId: String,
+        verifier: (String, String) -> Boolean
+    ): YtAudioStream? = withContext(Dispatchers.IO) {
         if (videoId.isBlank()) return@withContext null
         try {
             ensureInit()
             val info = StreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=$videoId")
-            var best: YtAudioStream? = null
-            for (a in info.audioStreams) {
-                val url = a.content
-                if (url.isNullOrBlank()) continue
+            val candidates = info.audioStreams
+                .filter { !it.content.isNullOrBlank() }
+                .sortedByDescending {
+                    when {
+                        it.averageBitrate > 0 -> it.averageBitrate
+                        it.bitrate > 0 -> it.bitrate / 1000
+                        else -> 128
+                    }
+                }
+            val uas = listOf(
+                "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15",
+                "com.google.android.apps.youtube.vr.oculus/1.61.48 (Linux; U; Android 12; en_US; Quest 3; Build/SQ3A.220605.009.A1; Cronet/132.0.6808.3)",
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0"
+            )
+            for (a in candidates) {
+                val url = a.content ?: continue
                 val kbps = when {
                     a.averageBitrate > 0 -> a.averageBitrate
                     a.bitrate > 0 -> a.bitrate / 1000
                     else -> 128
                 }
-                val cand = YtAudioStream(
-                    url = url,
-                    bitrateKbps = kbps,
-                    codec = codecLabel(a.format?.name),
-                    mimeType = a.format?.name ?: "",
-                    sampleRateHz = 48000,
-                    bitDepth = 16
-                )
-                if (best == null || cand.bitrateKbps > best.bitrateKbps) best = cand
+                for (ua in uas) {
+                    if (verifier(url, ua)) {
+                        return@withContext YtAudioStream(
+                            url = url,
+                            bitrateKbps = kbps,
+                            codec = codecLabel(a.format?.name),
+                            mimeType = a.format?.name ?: "",
+                            sampleRateHz = 48000,
+                            bitDepth = 16,
+                            userAgent = ua
+                        )
+                    }
+                }
             }
-            best
+            null
         } catch (_: Throwable) {
             null
         }

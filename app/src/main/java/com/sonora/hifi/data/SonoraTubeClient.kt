@@ -32,8 +32,9 @@ object SonoraTubeClient {
 
     private val playerClients = listOf(
         YouTubeClient.ANDROID_VR_1_61_48,
-        YouTubeClient.VISIONOS,
+        YouTubeClient.ANDROID_VR_1_65_10,
         YouTubeClient.ANDROID_VR_1_43_32,
+        YouTubeClient.VISIONOS,
         YouTubeClient.IOS
     )
 
@@ -82,10 +83,14 @@ object SonoraTubeClient {
     }
 
     /**
-     * Resolve highest-quality audio stream with Sonora's hedged multi-client player call:
-     * prefers AAC (audio/mp4) then highest bitrate; falls back through the client list.
+     * Resolve highest-quality audio stream with Sonora's multi-client player call:
+     * verifies the returned CDN URL responds with HTTP 200/206 (skipping 403 PO-token blocks)
+     * and preserves the matching User-Agent for ExoPlayer and OfflineDownloadManager.
      */
-    suspend fun resolveAudio(videoId: String): YtAudioStream? = withContext(Dispatchers.IO) {
+    suspend fun resolveAudio(
+        videoId: String,
+        verifier: (String, String) -> Boolean
+    ): YtAudioStream? = withContext(Dispatchers.IO) {
         if (videoId.isBlank()) return@withContext null
         ensureLocale()
         for (client in playerClients) {
@@ -93,23 +98,27 @@ object SonoraTubeClient {
                 YouTube.player(videoId = videoId, client = client).getOrNull()
             }.getOrNull() ?: continue
             val formats = pr.streamingData?.adaptiveFormats ?: continue
-            val audio = formats
+            val candidates = formats
                 .filter { it.isAudio && !it.url.isNullOrEmpty() }
                 .sortedWith(
                     compareByDescending<com.metrolist.innertube.models.response.PlayerResponse.StreamingData.Format> {
                         it.mimeType.startsWith("audio/mp4")
                     }.thenByDescending { it.bitrate }
                 )
-                .firstOrNull() ?: continue
-            val url = audio.url ?: continue
-            return@withContext YtAudioStream(
-                url = url,
-                bitrateKbps = (audio.bitrate / 1000).coerceAtLeast(64),
-                codec = codecFromMime(audio.mimeType),
-                mimeType = audio.mimeType,
-                sampleRateHz = audio.audioSampleRate ?: 48000,
-                bitDepth = 16
-            )
+            for (audio in candidates) {
+                val url = audio.url ?: continue
+                if (verifier(url, client.userAgent)) {
+                    return@withContext YtAudioStream(
+                        url = url,
+                        bitrateKbps = (audio.bitrate / 1000).coerceAtLeast(64),
+                        codec = codecFromMime(audio.mimeType),
+                        mimeType = audio.mimeType,
+                        sampleRateHz = audio.audioSampleRate ?: 48000,
+                        bitDepth = 16,
+                        userAgent = client.userAgent
+                    )
+                }
+            }
         }
         null
     }

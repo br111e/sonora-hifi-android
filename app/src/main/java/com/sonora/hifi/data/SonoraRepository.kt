@@ -258,6 +258,7 @@ class SonoraRepository(private val context: Context) {
                 return track.copy(
                     uri = stream.url,
                     streamUrl = stream.url,
+                    streamUserAgent = stream.userAgent,
                     codec = stream.codec,
                     bitrateKbps = stream.bitrateKbps,
                     sampleRateHz = stream.sampleRateHz,

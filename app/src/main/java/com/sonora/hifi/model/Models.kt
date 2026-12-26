@@ -23,6 +23,7 @@ data class Track(
     val sourceType: TrackSourceType,
     val uri: String,
     val streamUrl: String? = null,
+    val streamUserAgent: String? = null,
     val localOfflinePath: String? = null,
     val coverUri: String? = null,
     val bitDepth: Int = 24,
