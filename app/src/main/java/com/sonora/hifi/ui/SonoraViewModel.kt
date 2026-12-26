@@ -150,7 +150,9 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
 
     init {
         detector.start()
-        _currentTrack.value = tracks.value.firstOrNull()
+        _currentTrack.value = repo.lastTrack?.let { t ->
+            tracks.value.firstOrNull { it.id == t.id } ?: t
+        } ?: tracks.value.firstOrNull()
         connectMediaController()
         startProgressAndSpectrumLoop()
         observeAutoEqSwitch()
@@ -238,6 +240,7 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
                         val id = mediaItem?.mediaId ?: return
                         (tracks.value + searchResults.value).find { it.id == id }?.let {
                             _currentTrack.value = it
+                            repo.setLastTrack(it)
                             refreshLyrics(it)
                         }
                     }
@@ -337,6 +340,7 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
             queueIsPlaylist = repo.playlistTracks.value.values.any { pl -> pl.isNotEmpty() && pl.map { it.id } == qIds }
 
             _currentTrack.value = resolvedSelected
+            repo.setLastTrack(resolvedSelected)
             _durationMs.value = resolvedSelected.durationMs
             refreshLyrics(resolvedSelected)
 

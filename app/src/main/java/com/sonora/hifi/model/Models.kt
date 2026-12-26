@@ -125,7 +125,8 @@ data class PersistedStore(
     val downloadQuality: String = "256",
     val streamQuality: String = "auto",
     val downloadWifiOnly: Boolean = false,
-    val savedTracks: List<Track> = emptyList()
+    val savedTracks: List<Track> = emptyList(),
+    val lastTrack: Track? = null
 )
 
 object EqPresets {

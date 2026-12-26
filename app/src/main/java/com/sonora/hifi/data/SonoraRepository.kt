@@ -400,6 +400,15 @@ class SonoraRepository(private val context: Context) {
         saveStore()
     }
 
+    val lastTrack: Track? get() = persisted.lastTrack
+
+    fun setLastTrack(track: Track) {
+        if (persisted.lastTrack?.id == track.id) return
+        persisted = persisted.copy(lastTrack = track, savedTracks = (listOf(track) + persisted.savedTracks).distinctBy { it.id }.take(400))
+        registerTracks(listOf(track))
+        saveStore()
+    }
+
     private fun persistTracks(list: List<Track>) {
         if (list.isEmpty()) return
         val merged = (list + persisted.savedTracks).distinctBy { it.id }.take(400)
