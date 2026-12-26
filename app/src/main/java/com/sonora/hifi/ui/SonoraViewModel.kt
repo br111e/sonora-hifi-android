@@ -363,6 +363,23 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun downloadAllOffline(tracks: List<Track>) {
+        val targets = tracks.filter { !it.isOfflineAvailable }
+        if (targets.isEmpty()) {
+            showToast("Semua lagu sudah tersedia offline")
+            return
+        }
+        viewModelScope.launch {
+            showToast("Mengunduh ${targets.size} lagu untuk offline...")
+            var ok = 0
+            for (t in targets) {
+                val res = repo.downloadTrackOffline(t)
+                if (res.isSuccess) ok++
+            }
+            showToast("Selesai: $ok/${targets.size} lagu tersedia offline")
+        }
+    }
+
     fun removeOffline(track: Track) {
         repo.removeOfflineTrack(track)
         showToast("File offline dihapus")

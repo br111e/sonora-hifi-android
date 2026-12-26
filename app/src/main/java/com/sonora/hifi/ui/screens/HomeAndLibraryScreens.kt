@@ -340,6 +340,7 @@ fun SearchScreen(
     onPlayTrack: (Track, List<Track>) -> Unit,
     onToggleLike: (String) -> Unit,
     onDownloadOffline: (Track) -> Unit,
+    onDownloadAll: (List<Track>) -> Unit = {},
     onRemoveOffline: (Track) -> Unit
 ) {
     var query by remember { mutableStateOf("") }
@@ -466,8 +467,15 @@ fun SearchScreen(
                         style = MaterialTheme.typography.titleMedium,
                         color = SonoraColors.Alabaster
                     )
-                    if (isSearching) {
-                        CircularProgressIndicator(modifier = Modifier.size(18.dp), color = SonoraColors.SignalCoral, strokeWidth = 2.dp)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (isSearching) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), color = SonoraColors.SignalCoral, strokeWidth = 2.dp)
+                        }
+                        if (searchResults.any { !it.isOfflineAvailable }) {
+                            TextButton(onClick = { onDownloadAll(searchResults) }) {
+                                Text("Unduh Semua", color = SonoraColors.SignalCoral, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
                     }
                 }
             }

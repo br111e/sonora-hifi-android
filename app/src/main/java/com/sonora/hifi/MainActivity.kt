@@ -280,6 +280,7 @@ fun SonoraAppRoot(vm: SonoraViewModel = viewModel()) {
                             onPlayTrack = { track, q -> vm.playTrack(track, q) },
                             onToggleLike = { vm.toggleLike(it) },
                             onDownloadOffline = { vm.downloadOffline(it) },
+                            onDownloadAll = { list -> vm.downloadAllOffline(list) },
                             onRemoveOffline = { vm.removeOffline(it) }
                         )
 
