@@ -23,3 +23,9 @@ Native Android music player built with Kotlin, Jetpack Compose, and AndroidX Med
 ```bash
 ./gradlew assembleDebug
 ```
+
+## Third-party / Attribution
+
+- `innertube/` module adapted from [xvly0/Sonora](https://github.com/xvly0/Sonora) (GPL-3.0) — InnerTube (YouTube Music) client.
+- [TeamNewPipe/NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor) (GPL-3.0) — stream extraction fallback.
+- This project is licensed under the GNU General Public License v3.0 (see `LICENSE`).

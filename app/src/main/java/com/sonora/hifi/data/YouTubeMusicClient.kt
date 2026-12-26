@@ -32,9 +32,9 @@ data class YtAudioStream(
 class YouTubeMusicClient {
 
     private val client = OkHttpClient.Builder()
-        .connectTimeout(6, TimeUnit.SECONDS)
-        .readTimeout(12, TimeUnit.SECONDS)
-        .callTimeout(15, TimeUnit.SECONDS)
+        .connectTimeout(4, TimeUnit.SECONDS)
+        .readTimeout(6, TimeUnit.SECONDS)
+        .callTimeout(8, TimeUnit.SECONDS)
         .build()
 
     companion object {
@@ -141,15 +141,20 @@ class YouTubeMusicClient {
         )
     )
 
-    private fun postJson(url: String, body: String, userAgent: String): String? {
+    private fun postJson(
+        url: String,
+        body: String,
+        userAgent: String,
+        extraHeaders: Map<String, String> = emptyMap()
+    ): String? {
         return try {
-            val req = Request.Builder()
+            val rb = Request.Builder()
                 .url(url)
                 .header("User-Agent", userAgent)
                 .header("Content-Type", "application/json")
-                .header("Accept-Language", "en-US,en;q=0.9")
-                .post(body.toRequestBody("application/json".toMediaType()))
-                .build()
+                .header("Accept-Language", "id-ID,id;q=0.9,en;q=0.8")
+            for ((k, v) in extraHeaders) rb.header(k, v)
+            val req = rb.post(body.toRequestBody("application/json".toMediaType())).build()
             client.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) null else resp.body?.string()
             }
@@ -188,6 +193,94 @@ class YouTubeMusicClient {
             2 -> (parts[0] * 60L + parts[1]) * 1000L
             3 -> (parts[0] * 3600L + parts[1] * 60L + parts[2]) * 1000L
             else -> 180_000L
+        }
+    }
+
+    private val ytMusicClient = InnerTubeClient(
+        "WEB_REMIX", "1.20241104.03.00", "AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8",
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        mapOf("hl" to "id", "gl" to "ID")
+    )
+
+    private fun findFirstString(root: Any?, key: String): String? {
+        val hits = mutableListOf<String>()
+        fun walk(o: Any?) {
+            when (o) {
+                is JSONObject -> {
+                    val it = o.keys()
+                    while (it.hasNext()) {
+                        val k = it.next()
+                        val v = o.opt(k)
+                        if (k == key && v is String && v.isNotBlank()) hits.add(v)
+                        else walk(v)
+                    }
+                }
+                is JSONArray -> for (i in 0 until o.length()) walk(o.opt(i))
+            }
+        }
+        walk(root)
+        return hits.firstOrNull()
+    }
+
+    private fun runTexts(runs: JSONArray?): List<String> {
+        if (runs == null) return emptyList()
+        val out = mutableListOf<String>()
+        for (i in 0 until runs.length()) {
+            val t = runs.optJSONObject(i)?.optString("text") ?: ""
+            if (t.isNotBlank()) out.add(t)
+        }
+        return out
+    }
+
+    /**
+     * YouTube Music search (music.youtube.com InnerTube, client WEB_REMIX).
+     * Returns real songs (title, artist, duration) instead of long video mixes.
+     */
+    private fun ytMusicSearch(query: String): List<Track> {
+        val body = JSONObject()
+            .put("context", clientContextJson(ytMusicClient))
+            .put("query", query)
+            .toString()
+        val resp = postJson(
+            "https://music.youtube.com/youtubei/v1/search?prettyPrint=false",
+            body, ytMusicClient.userAgent,
+            mapOf("X-Youtube-Client-Name" to "67", "X-Youtube-Client-Version" to "1.20241104.03.00")
+        ) ?: return emptyList()
+        return try {
+            val root = JSONObject(resp)
+            val items = mutableListOf<JSONObject>()
+            collectObjects(root, "musicResponsiveListItemRenderer", items)
+            val out = mutableListOf<Track>()
+            val durRe = Regex("^\\d{1,2}:\\d{2}(:\\d{2})?$")
+            for (it in items) {
+                if (out.size >= 25) break
+                val vid = findFirstString(it, "videoId") ?: continue
+                val cols = it.optJSONArray("flexColumns") ?: continue
+                val t0 = cols.optJSONObject(0)
+                    ?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")
+                    ?.optJSONObject("text")?.optJSONArray("runs")
+                val title = runTexts(t0).joinToString(" ").trim()
+                if (title.isBlank()) continue
+                val t1 = cols.optJSONObject(1)
+                    ?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")
+                    ?.optJSONObject("text")?.optJSONArray("runs")
+                val meta = runTexts(t1).map { it.trim() }.filter { it.isNotBlank() && it != "•" }
+                val kind = meta.firstOrNull()?.lowercase() ?: ""
+                if (kind in setOf("artis", "artist", "playlist", "album", "podcast", "acara")) continue
+                val artist = meta.getOrNull(1) ?: "YouTube Music"
+                val durText = meta.lastOrNull { durRe.matches(it) }
+                val durMs = if (durText != null) parseClock(durText) else 180_000L
+                val thumb = it.optJSONObject("thumbnail")
+                    ?.optJSONObject("musicThumbnailRenderer")
+                    ?.optJSONObject("thumbnail")
+                    ?.optJSONArray("thumbnails")
+                    ?.optJSONObject(0)?.optString("url")
+                    ?.takeIf { url -> url.isNotBlank() }
+                out.add(buildTrack(vid, title, artist, thumb, durMs))
+            }
+            out
+        } catch (_: Throwable) {
+            emptyList()
         }
     }
 
@@ -291,6 +384,24 @@ class YouTubeMusicClient {
         if (query.isBlank()) return@withContext emptyList()
         val enc = URLEncoder.encode(query.trim(), "UTF-8")
 
+        // -1) Sonora engine (InnerTube module: YouTube.search FILTER_SONG) — disamakan dgn xvly0/Sonora
+        runCatching { SonoraTubeClient.search(query.trim()) }.getOrNull()?.let { songs ->
+            if (songs.isNotEmpty()) return@withContext songs
+        }
+        // 0) NewPipeExtractor (YouTube Music songs) — extractor aktif, handle signature sendiri
+        runCatching { NewPipeYouTube.search(query.trim()) }.getOrNull()?.let { songs ->
+            if (songs.isNotEmpty()) return@withContext songs
+        }
+        // 1) YouTube Music (WEB_REMIX) — hasil lagu asli (judul + artis + durasi)
+        runCatching { ytMusicSearch(query.trim()) }.getOrNull()?.let { songs ->
+            if (songs.isNotEmpty()) return@withContext songs
+        }
+        // 2) YouTube search langsung (WEB)
+        runCatching { innerTubeSearch(query.trim()) }.getOrNull()?.let { direct ->
+            if (direct.isNotEmpty()) return@withContext direct
+        }
+
+        // 3) Piped instances
         for (base in pipedCandidates(customBase)) {
             val body = getJson("$base/search?q=$enc&filter=music_songs") ?: continue
             val tracks = parsePipedSearch(body)
@@ -309,10 +420,7 @@ class YouTubeMusicClient {
             }
         }
 
-        // Last resort: direct InnerTube search on youtube.com
-        val direct = runCatching { innerTubeSearch(query.trim()) }.getOrDefault(emptyList())
-        if (direct.isNotEmpty()) lastGoodInvidious = "youtube.com"
-        direct
+        emptyList()
     }
 
     private fun parsePipedSearch(body: String): List<Track> {
@@ -382,6 +490,11 @@ class YouTubeMusicClient {
     /** Resolve the best audio-only stream (highest bitrate) for a YouTube video id. */
     suspend fun resolveAudio(videoId: String, customBase: String = ""): YtAudioStream? = withContext(Dispatchers.IO) {
         if (videoId.isBlank()) return@withContext null
+
+        // -1) Sonora engine: hedged multi-client InnerTube player (ANDROID_VR / VISIONOS / IOS)
+        SonoraTubeClient.resolveAudio(videoId)?.let { return@withContext it }
+        // 0) NewPipeExtractor — signature deciphering sendiri, paling robust
+        NewPipeYouTube.resolveAudio(videoId)?.let { return@withContext it }
 
         for (base in pipedCandidates(customBase)) {
             val body = getJson("$base/streams/$videoId") ?: continue

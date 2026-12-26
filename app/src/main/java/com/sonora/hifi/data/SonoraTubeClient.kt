@@ -1,0 +1,116 @@
+package com.sonora.hifi.data
+
+import com.metrolist.innertube.YouTube
+import com.metrolist.innertube.models.SongItem
+import com.metrolist.innertube.models.YouTubeClient
+import com.metrolist.innertube.models.YouTubeLocale
+import com.sonora.hifi.model.Track
+import com.sonora.hifi.model.TrackSourceType
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withContext
+
+/**
+ * YouTube Music engine adapted from the Sonora reference client (xvly0/Sonora):
+ *  - Search : InnerTube `YouTube.search(FILTER_SONG)` (WEB_REMIX, YouTube Music catalog)
+ *  - Stream : InnerTube hedged multi-client `YouTube.player` (ANDROID_VR / VISIONOS / IOS)
+ *             exactly like Sonora's SonoraAudioResolver primary path.
+ */
+object SonoraTubeClient {
+
+    @Volatile private var localeSet = false
+
+    private fun ensureLocale() {
+        if (localeSet) return
+        synchronized(this) {
+            if (!localeSet) {
+                runCatching { YouTube.locale = YouTubeLocale(gl = "ID", hl = "id") }
+                localeSet = true
+            }
+        }
+    }
+
+    private val playerClients = listOf(
+        YouTubeClient.ANDROID_VR_1_61_48,
+        YouTubeClient.VISIONOS,
+        YouTubeClient.ANDROID_VR_1_43_32,
+        YouTubeClient.IOS
+    )
+
+    private fun codecFromMime(mime: String): String {
+        val m = mime.lowercase()
+        return when {
+            m.contains("opus") -> "OPUS"
+            m.contains("mp4") || m.contains("mp4a") || m.contains("aac") -> "M4A"
+            m.contains("mpeg") -> "MP3"
+            else -> "AAC"
+        }
+    }
+
+    /** Search YouTube Music songs (InnerTube / WEB_REMIX with YT Music song filter). */
+    suspend fun search(query: String, limit: Int = 25): List<Track> = withContext(Dispatchers.IO) {
+        if (query.isBlank()) return@withContext emptyList()
+        ensureLocale()
+        val result = runCatching {
+            YouTube.search(query.trim(), YouTube.SearchFilter.FILTER_SONG).getOrNull()
+        }.getOrNull() ?: return@withContext emptyList()
+
+        result.items
+            .filterIsInstance<SongItem>()
+            .take(limit)
+            .map { song ->
+                Track(
+                    id = "yt_${song.id}",
+                    title = song.title,
+                    artist = song.artists.joinToString(", ") { it.name }.ifBlank { "YouTube Music" },
+                    album = song.album?.name ?: "YouTube Music (Ad-Free)",
+                    genre = "YouTube Music",
+                    durationMs = ((song.duration ?: 180).coerceAtLeast(1) * 1000L),
+                    sourceType = TrackSourceType.PIPED_STREAM,
+                    uri = "piped://${song.id}",
+                    streamUrl = "piped://${song.id}",
+                    coverUri = song.thumbnail,
+                    bitDepth = 16,
+                    sampleRateHz = 48000,
+                    codec = "AAC",
+                    bitrateKbps = 256,
+                    accentHex = 0xFFFF0033L,
+                    secondaryHex = 0xFF21171AL
+                )
+            }
+            .distinctBy { it.id }
+    }
+
+    /**
+     * Resolve highest-quality audio stream with Sonora's hedged multi-client player call:
+     * prefers AAC (audio/mp4) then highest bitrate; falls back through the client list.
+     */
+    suspend fun resolveAudio(videoId: String): YtAudioStream? = withContext(Dispatchers.IO) {
+        if (videoId.isBlank()) return@withContext null
+        ensureLocale()
+        for (client in playerClients) {
+            val pr = runCatching {
+                YouTube.player(videoId = videoId, client = client).getOrNull()
+            }.getOrNull() ?: continue
+            val formats = pr.streamingData?.adaptiveFormats ?: continue
+            val audio = formats
+                .filter { it.isAudio && !it.url.isNullOrEmpty() }
+                .sortedWith(
+                    compareByDescending<com.metrolist.innertube.models.response.PlayerResponse.StreamingData.Format> {
+                        it.mimeType.startsWith("audio/mp4")
+                    }.thenByDescending { it.bitrate }
+                )
+                .firstOrNull() ?: continue
+            val url = audio.url ?: continue
+            return@withContext YtAudioStream(
+                url = url,
+                bitrateKbps = (audio.bitrate / 1000).coerceAtLeast(64),
+                codec = codecFromMime(audio.mimeType),
+                mimeType = audio.mimeType,
+                sampleRateHz = audio.audioSampleRate ?: 48000,
+                bitDepth = 16
+            )
+        }
+        null
+    }
+}
