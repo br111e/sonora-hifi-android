@@ -1,5 +1,6 @@
 package com.sonora.hifi.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -605,6 +606,8 @@ fun LibraryScreen(
             onInitialPlaylistConsumed()
         }
     }
+
+    BackHandler(enabled = openedPlaylistId != null) { openedPlaylistId = null }
 
     val openedPlaylist = playlists.firstOrNull { it.id == openedPlaylistId }
     if (openedPlaylist != null) {

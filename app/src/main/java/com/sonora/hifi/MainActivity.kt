@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -122,6 +123,12 @@ fun SonoraAppRoot(vm: SonoraViewModel = viewModel()) {
     var showNowPlaying by remember { mutableStateOf(false) }
     var showStreamSources by remember { mutableStateOf(false) }
     var openPlaylistRequest by remember { mutableStateOf<String?>(null) }
+
+    BackHandler(enabled = currentTab != MainTab.HOME && !showNowPlaying && !showStreamSources) {
+        currentTab = MainTab.HOME
+    }
+    BackHandler(enabled = showStreamSources) { showStreamSources = false }
+    BackHandler(enabled = showNowPlaying) { showNowPlaying = false }
 
     val audioPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         Manifest.permission.READ_MEDIA_AUDIO

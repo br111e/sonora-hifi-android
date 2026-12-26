@@ -3,6 +3,7 @@ package com.sonora.hifi.audio
 import android.media.audiofx.BassBoost
 import android.media.audiofx.DynamicsProcessing
 import android.media.audiofx.Equalizer
+import android.media.audiofx.Virtualizer
 import android.os.Build
 import android.util.Log
 import com.sonora.hifi.model.EqState
@@ -18,6 +19,7 @@ class AudioEngineDsp {
     private var dynamicsProcessing: DynamicsProcessing? = null
     private var legacyEqualizer: Equalizer? = null
     private var legacyBassBoost: BassBoost? = null
+    private var virtualizer: Virtualizer? = null
     private var lastEqState: EqState = EqState()
 
     private val centerFrequenciesHz = floatArrayOf(
@@ -38,7 +40,18 @@ class AudioEngineDsp {
         applyEqState(eqState)
     }
 
+    private fun initVirtualizer(sessionId: Int) {
+        try {
+            val v = Virtualizer(0, sessionId)
+            v.enabled = lastEqState.enabled && lastEqState.presetName == "Dolby Atmos"
+            virtualizer = v
+        } catch (e: Throwable) {
+            Log.w("AudioEngineDsp", "Virtualizer init failed: ${e.message}")
+        }
+    }
+
     private fun initEffects(sessionId: Int) {
+        initVirtualizer(sessionId)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             try {
                 val config = DynamicsProcessing.Config.Builder(
@@ -96,6 +109,11 @@ class AudioEngineDsp {
                         eq.setBand(i, DynamicsProcessing.EqBand(true, cutoffFrequenciesHz[i], gain))
                     }
                     dp.setPreEqAllChannelsTo(eq)
+                    virtualizer?.let { v ->
+                        try {
+                            v.enabled = eqState.enabled && eqState.presetName == "Dolby Atmos"
+                        } catch (_: Throwable) {}
+                    }
                     return
                 } catch (e: Throwable) {
                     Log.w("AudioEngineDsp", "Failed updating DynamicsProcessing: ${e.message}")
@@ -132,6 +150,8 @@ class AudioEngineDsp {
     }
 
     fun release() {
+        try { virtualizer?.release() } catch (_: Throwable) {}
+        virtualizer = null
         try { dynamicsProcessing?.release() } catch (_: Throwable) {}
         try { legacyEqualizer?.release() } catch (_: Throwable) {}
         try { legacyBassBoost?.release() } catch (_: Throwable) {}
