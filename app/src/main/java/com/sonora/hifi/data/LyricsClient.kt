@@ -133,7 +133,6 @@ class LyricsClient {
             val a = cleanArtist(artist)
             if (t.isBlank()) return@withContext emptyList()
 
-            // 1) LRCLIB search, validated by title + artist + duration (±6s)
             val durationSec = durationMs / 1000.0
             val q = URLEncoder.encode("$t $a".trim(), "UTF-8")
             val body = getJson("https://lrclib.net/api/search?q=$q")
@@ -142,7 +141,28 @@ class LyricsClient {
                 try {
                     val arr = JSONArray(body)
                     var best: List<LyricLine>? = null
+                    var bestTier = 99
                     var bestScore = Double.MAX_VALUE
+
+                    fun consider(line: JSONObject, tier: Int, score: Double, preferSynced: Boolean) {
+                        if (tier > bestTier) return
+                        val item = line
+                        val synced = item.optString("syncedLyrics").trim()
+                        val plain = item.optString("plainLyrics").trim()
+                        val out: List<LyricLine>? = when {
+                            preferSynced && synced.isNotBlank() -> parseLrc(synced).ifEmpty { null }
+                            plain.isNotBlank() -> plain.lines().map { it.trim() }.filter { it.isNotEmpty() }.take(150)
+                                .map { LyricLine(-1L, it) }
+                            synced.isNotBlank() -> parseLrc(synced).ifEmpty { null }
+                            else -> null
+                        } ?: return
+                        if (tier < bestTier || (tier == bestTier && score < bestScore)) {
+                            bestTier = tier
+                            bestScore = score
+                            best = out
+                        }
+                    }
+
                     for (i in 0 until arr.length()) {
                         val item = arr.optJSONObject(i) ?: continue
                         if (item.optBoolean("instrumental", false)) continue
@@ -150,29 +170,29 @@ class LyricsClient {
                         val candArtist = item.optString("artistName")
                         val candDuration = item.optDouble("duration", -1.0)
 
-                        if (!titleMatches(t, candTitle)) continue
+                        val nt = norm(t)
+                        val nc = norm(candTitle)
+                        val titleStrong = nt.isNotEmpty() && nc.isNotEmpty() && (nt == nc || nc.contains(nt) || nt.contains(nc))
+                        val titleLoose = titleMatches(t, candTitle)
+                        if (!titleStrong && !titleLoose) continue
+
                         val artistOk = artistMatches(a, candArtist)
-                        val durOk = if (candDuration > 0 && durationSec > 0) {
-                            kotlin.math.abs(candDuration - durationSec) <= 6.0
-                        } else false
+                        val durOk = candDuration > 0 && durationSec > 0 && kotlin.math.abs(candDuration - durationSec) <= 6.0
+                        val durDiff = if (candDuration > 0 && durationSec > 0) kotlin.math.abs(candDuration - durationSec) else 50.0
 
-                        // Hanya terima yang judul+artis cocok, atau judul persis + durasi cocok
-                        val titleExact = norm(t) == norm(candTitle)
-                        val acceptable = (artistOk && durOk) || (titleExact && durOk) || (artistOk && titleExact)
-                        if (!acceptable) continue
-
-                        var score = 0.0
-                        if (candDuration > 0 && durationSec > 0) score += kotlin.math.abs(candDuration - durationSec)
-                        if (!artistOk) score += 20.0
-                        val lyr = fromLrclibItem(item) ?: continue
-                        val syncedBonus = if (lyr.firstOrNull()?.timeMs ?: -1L >= 0L) -5.0 else 0.0
-                        score += syncedBonus
-                        if (score < bestScore) {
-                            bestScore = score
-                            best = lyr
+                        // tier 0: judul kuat + durasi cocok -> synced aman
+                        // tier 1: judul longgar + artis cocok + durasi cocok -> synced aman
+                        // tier 2: judul kuat tapi durasi beda -> plain (synced bakal meleset)
+                        // tier 3: judul longgar + artis cocok -> plain
+                        when {
+                            durOk && titleStrong -> consider(item, 0, durDiff - (if (artistOk) 2.0 else 0.0), true)
+                            durOk && titleLoose && artistOk -> consider(item, 1, durDiff, true)
+                            titleStrong -> consider(item, 2, durDiff - (if (artistOk) 2.0 else 0.0), false)
+                            titleLoose && artistOk -> consider(item, 3, durDiff, false)
                         }
                     }
-                    if (best != null && bestScore < 25.0) return@withContext best
+                    val chosen = best
+                    if (chosen != null) return@withContext chosen
                 } catch (_: Throwable) {
                 }
             }
