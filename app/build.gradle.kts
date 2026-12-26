@@ -13,8 +13,8 @@ android {
         applicationId = "com.sonora.hifi"
         minSdk = 24
         targetSdk = 35
-        versionCode = 26
-        versionName = "1.1.10"
+        versionCode = 27
+        versionName = "1.1.11"
     }
 
     buildTypes {

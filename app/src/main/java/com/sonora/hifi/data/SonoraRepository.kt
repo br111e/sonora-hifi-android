@@ -142,6 +142,7 @@ class SonoraRepository(private val context: Context) {
         _likedIds.value = persisted.likedTrackIds.toSet()
         rebuildPlaylists()
         rebuildTrackList()
+        _loaded.value = true
     }
 
     private fun loadStore(): PersistedStore {
@@ -394,6 +395,9 @@ class SonoraRepository(private val context: Context) {
         rebuildPlaylists()
         saveStore()
     }
+
+    private val _loaded = MutableStateFlow(false)
+    val loaded: StateFlow<Boolean> = _loaded.asStateFlow()
 
     private val _lyricOffset = MutableStateFlow(0L)
     val lyricOffset: StateFlow<Long> = _lyricOffset.asStateFlow()

@@ -29,6 +29,7 @@ import com.sonora.hifi.model.TrackSourceType
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -158,9 +159,18 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
 
     init {
         detector.start()
-        _currentTrack.value = repo.lastTrack?.let { t ->
-            tracks.value.firstOrNull { it.id == t.id } ?: t
-        } ?: tracks.value.firstOrNull()
+        _currentTrack.value = tracks.value.firstOrNull()
+        // Tunggu store selesai dimuat (async) lalu restore lagu terakhir + liriknya.
+        viewModelScope.launch {
+            runCatching { repo.loaded.first { it } }
+            val restored = repo.lastTrack
+            if (restored != null) {
+                _currentTrack.value = tracks.value.firstOrNull { it.id == restored.id } ?: restored
+            } else if (_currentTrack.value == null) {
+                _currentTrack.value = tracks.value.firstOrNull()
+            }
+            _currentTrack.value?.let { refreshLyrics(it) }
+        }
         connectMediaController()
         startProgressAndSpectrumLoop()
         observeAutoEqSwitch()
