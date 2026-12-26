@@ -28,93 +28,8 @@ class SonoraRepository(private val context: Context) {
 
     private var persisted = loadStore()
 
-    private val demoTracks = listOf(
-        Track(
-            id = "demo_kemang_96k",
-            title = "Hujan di Kemang",
-            artist = "Senja & Kopi",
-            album = "Nocturne 96kHz",
-            genre = "Lo-Fi",
-            durationMs = 8000L,
-            sourceType = TrackSourceType.DEMO_HIRES,
-            uri = "asset:///demo/kemang_rain_96k.wav",
-            bitDepth = 24,
-            sampleRateHz = 96000,
-            codec = "WAV",
-            bitrateKbps = 4608,
-            accentHex = 0xFF1DB954L,
-            secondaryHex = 0xFF123228L,
-            lyrics = listOf(
-                "24-bit / 96 kHz Master PCM Signal",
-                "Rintik hujan jatuh di kaca jendela",
-                "Secangkir kopi hangat menemani malam",
-                "Biarkan nada hangat menenangkan pikiranmu"
-            )
-        ),
-        Track(
-            id = "demo_neon_48k",
-            title = "Neon Jakarta 1988",
-            artist = "Kavinsky Nusantara",
-            album = "Analog Tape",
-            genre = "Synthwave",
-            durationMs = 10000L,
-            sourceType = TrackSourceType.DEMO_HIRES,
-            uri = "asset:///demo/neon_jakarta_48k.wav",
-            bitDepth = 24,
-            sampleRateHz = 48000,
-            codec = "WAV",
-            bitrateKbps = 2304,
-            accentHex = 0xFFE13300L,
-            secondaryHex = 0xFF331814L,
-            lyrics = listOf(
-                "Melaju kencang di jalan layang tengah malam",
-                "Lampu neon memantul di kap mobil klasik",
-                "Synth analog berdetak seirama detak jantung"
-            )
-        ),
-        Track(
-            id = "demo_ubud_48k",
-            title = "Pagi di Ubud",
-            artist = "Raka Pratama",
-            album = "Acoustic Chamber",
-            genre = "Acoustic",
-            durationMs = 10000L,
-            sourceType = TrackSourceType.DEMO_HIRES,
-            uri = "asset:///demo/ubud_morning_48k.wav",
-            bitDepth = 24,
-            sampleRateHz = 48000,
-            codec = "WAV",
-            bitrateKbps = 2304,
-            accentHex = 0xFF148A08L,
-            secondaryHex = 0xFF162C19L,
-            lyrics = listOf(
-                "Embun pagi menyapa dedaunan hijau",
-                "Petikan harmoni mengalun pelan",
-                "Angin lembah membawa damai di hati"
-            )
-        ),
-        Track(
-            id = "demo_menteng_48k",
-            title = "Blue Note Menteng",
-            artist = "Trio Sudirman",
-            album = "Late Night Jazz",
-            genre = "Jazz",
-            durationMs = 10000L,
-            sourceType = TrackSourceType.DEMO_HIRES,
-            uri = "asset:///demo/menteng_jazz_48k.wav",
-            bitDepth = 24,
-            sampleRateHz = 48000,
-            codec = "WAV",
-            bitrateKbps = 2304,
-            accentHex = 0xFF477D95L,
-            secondaryHex = 0xFF172732L,
-            lyrics = listOf(
-                "Lampu temaram di sudut ruang jazz",
-                "Akord tujuh mengalun penuh kehangatan",
-                "Biarkan improvisasi berbicara untuk kita"
-            )
-        )
-    )
+    // Semua lagu sekarang dari YouTube / file lokal — tidak ada lagi track demo bawaan APK.
+    private val demoTracks: List<Track> = emptyList()
 
     private var localTracks: List<Track> = emptyList()
     private var navidromeTracks: List<Track> = emptyList()
@@ -168,25 +83,20 @@ class SonoraRepository(private val context: Context) {
         QualitySettings.downloadKbps = QualitySettings.kbpsFor(persisted.downloadQuality)
         QualitySettings.streamKbps = QualitySettings.kbpsFor(persisted.streamQuality)
         QualitySettings.downloadWifiOnly = persisted.downloadWifiOnly
-        if (persisted.playlists.isEmpty()) {
+        // Bersihkan sisa track demo bawaan APK lama dari data tersimpan.
+        val cleanedPlaylists = persisted.playlists
+            .map { pl -> pl.copy(trackIds = pl.trackIds.filterNot { it.startsWith("demo_") }) }
+            .filter { it.trackIds.isNotEmpty() }
+        val cleanedLiked = persisted.likedTrackIds.filterNot { it.startsWith("demo_") }
+        val cleanedCache = persisted.cachedStreamTracks.filterNot { it.id.startsWith("demo_") }
+        if (cleanedPlaylists != persisted.playlists ||
+            cleanedLiked != persisted.likedTrackIds ||
+            cleanedCache != persisted.cachedStreamTracks
+        ) {
             persisted = persisted.copy(
-                playlists = listOf(
-                    Playlist(
-                        id = "pl_master",
-                        name = "Hi-Res Master Mix",
-                        description = "Kualitas 24-bit WAV siap dengar offline.",
-                        trackIds = demoTracks.map { it.id },
-                        accentHex = 0xFF1DB954L
-                    ),
-                    Playlist(
-                        id = "pl_drive",
-                        name = "Night Drive",
-                        description = "Nuansa malam untuk perjalanan & Car Audio.",
-                        trackIds = listOf("demo_neon_48k", "demo_menteng_48k", "demo_kemang_96k"),
-                        accentHex = 0xFFE13300L
-                    )
-                ),
-                likedTrackIds = listOf("demo_kemang_96k", "demo_menteng_48k")
+                playlists = cleanedPlaylists,
+                likedTrackIds = cleanedLiked,
+                cachedStreamTracks = cleanedCache
             )
             saveStore()
         }
@@ -227,7 +137,7 @@ class SonoraRepository(private val context: Context) {
     }
 
     private fun rebuildTrackList() {
-        val merged = (liveStreamTracks + persisted.cachedStreamTracks + demoTracks + localTracks + navidromeTracks + persisted.customTracks)
+        val merged = (liveStreamTracks + persisted.cachedStreamTracks + localTracks + navidromeTracks + persisted.customTracks)
             .distinctBy { it.id }
         registerTracks(merged)
         _tracks.value = applyOffline(merged)
