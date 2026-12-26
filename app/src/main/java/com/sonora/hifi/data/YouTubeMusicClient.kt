@@ -39,6 +39,9 @@ class YouTubeMusicClient {
         .build()
 
     companion object {
+        @Volatile
+        var lastDiagnostics: String = ""
+
         /** Public Piped API instances (YouTube Music search + audio streams). */
         val DEFAULT_PIPED = listOf(
             "https://pipedapi.kavin.rocks",
@@ -510,8 +513,13 @@ class YouTubeMusicClient {
     suspend fun resolveAudio(videoId: String, customBase: String = ""): YtAudioStream? = withContext(Dispatchers.IO) {
         if (videoId.isBlank()) return@withContext null
 
-        // 1) Sonora InnerTube multi-client (ANDROID_VR / VISIONOS / IOS) with live HTTP 200 check
-        SonoraTubeClient.resolveAudio(videoId, ::verifyStreamPlayable)?.let { return@withContext it }
+        // 1) Sonora InnerTube multi-client (VISIONOS first, then ANDROID_VR / IOS) with live HTTP 200 check
+        val diag = mutableListOf<String>()
+        SonoraTubeClient.resolveAudio(videoId, ::verifyStreamPlayable, diag)?.let {
+            lastDiagnostics = diag.joinToString(" | ")
+            return@withContext it
+        }
+        lastDiagnostics = diag.joinToString(" | ")
 
         // 2) NewPipeExtractor with live HTTP 200 check
         NewPipeYouTube.resolveAudio(videoId, ::verifyStreamPlayable)?.let { return@withContext it }

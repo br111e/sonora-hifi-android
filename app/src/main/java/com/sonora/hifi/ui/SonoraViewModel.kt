@@ -17,6 +17,7 @@ import com.sonora.hifi.audio.AppleAndCarDetector
 import com.sonora.hifi.audio.AudioSessionBridge
 import com.sonora.hifi.audio.LiveDecoderFormat
 import com.sonora.hifi.audio.SonoraPlaybackService
+import com.sonora.hifi.data.YouTubeMusicClient
 import com.sonora.hifi.model.AudioDeviceStatus
 import com.sonora.hifi.model.EqPresets
 import com.sonora.hifi.model.EqState
@@ -243,7 +244,8 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
             }
             val resolvedSelected = repo.resolvePlayableTrack(track)
             if (resolvedSelected.uri.startsWith("piped://") && resolvedSelected.localOfflinePath == null) {
-                showToast("Stream YouTube diblokir (HTTP 403 / anti-bot). Coba matikan VPN atau putar lagu Audius / Lokal.")
+                val d = YouTubeMusicClient.lastDiagnostics
+                showToast("Stream YouTube diblokir (HTTP 403). " + (if (d.isNotBlank()) "[$d]" else "Coba matikan VPN atau putar lagu Audius / Lokal."))
                 return@launch
             }
 

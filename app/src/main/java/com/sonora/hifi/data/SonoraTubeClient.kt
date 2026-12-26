@@ -30,12 +30,13 @@ object SonoraTubeClient {
         }
     }
 
+    // Dec 2026: ANDROID_VR now requires a GVS PO token -> all stream URLs 403.
+    // VISION_OS still returns direct adaptive URLs that download HTTP 200 without a PO token.
     private val playerClients = listOf(
-        YouTubeClient.ANDROID_VR_1_61_48,
-        YouTubeClient.ANDROID_VR_1_65_10,
-        YouTubeClient.ANDROID_VR_1_43_32,
         YouTubeClient.VISIONOS,
-        YouTubeClient.IOS
+        YouTubeClient.ANDROID_VR_1_61_48,
+        YouTubeClient.IOS,
+        YouTubeClient.ANDROID_VR_1_43_32
     )
 
     private fun codecFromMime(mime: String): String {
@@ -89,15 +90,19 @@ object SonoraTubeClient {
      */
     suspend fun resolveAudio(
         videoId: String,
-        verifier: (String, String) -> Boolean
+        verifier: (String, String) -> Boolean,
+        diag: MutableList<String>? = null
     ): YtAudioStream? = withContext(Dispatchers.IO) {
         if (videoId.isBlank()) return@withContext null
         ensureLocale()
         for (client in playerClients) {
             val pr = runCatching {
                 YouTube.player(videoId = videoId, client = client).getOrNull()
-            }.getOrNull() ?: continue
-            val formats = pr.streamingData?.adaptiveFormats ?: continue
+            }.getOrNull()
+            if (pr == null) { diag?.add("${client.clientName}: player-call-fail"); continue }
+            val status = pr.playabilityStatus?.status
+            val formats = pr.streamingData?.adaptiveFormats ?: emptyList()
+            var tried = 0
             val candidates = formats
                 .filter { it.isAudio && !it.url.isNullOrEmpty() }
                 .sortedWith(
@@ -106,8 +111,11 @@ object SonoraTubeClient {
                     }.thenByDescending { it.bitrate }
                 )
             for (audio in candidates) {
+                if (tried >= 2) break
                 val url = audio.url ?: continue
+                tried++
                 if (verifier(url, client.userAgent)) {
+                    diag?.add("${client.clientName}: OK")
                     return@withContext YtAudioStream(
                         url = url,
                         bitrateKbps = (audio.bitrate / 1000).coerceAtLeast(64),
@@ -119,6 +127,7 @@ object SonoraTubeClient {
                     )
                 }
             }
+            diag?.add("${client.clientName}: $status fmt=${candidates.size} probe=403")
         }
         null
     }
