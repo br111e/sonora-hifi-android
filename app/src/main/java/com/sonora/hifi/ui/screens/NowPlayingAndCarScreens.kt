@@ -1,9 +1,13 @@
 package com.sonora.hifi.ui.screens
 
 import android.content.Intent
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,8 +48,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -56,8 +58,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -113,15 +119,20 @@ fun NowPlayingScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .background(SonoraColors.Obsidian)
             .background(
                 Brush.verticalGradient(
                     colorStops = arrayOf(
-                        0.0f to Color.White.copy(alpha = 0.085f),
+                        0.0f to Color(0xFF1A1A1F),
                         0.38f to SonoraColors.Obsidian,
                         1.0f to SonoraColors.Obsidian
                     )
                 )
             )
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) {}
             .systemBarsPadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 22.dp, vertical = 10.dp),
@@ -299,15 +310,49 @@ fun NowPlayingScreen(
 
         // Precision Seekbar + Champagne Brass Bitrate Pill
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Slider(
-                value = progress,
-                onValueChange = { frac -> onSeek((frac * safeDur).toLong()) },
-                colors = SliderDefaults.colors(
-                    thumbColor = SonoraColors.Alabaster,
-                    activeTrackColor = SonoraColors.Alabaster,
-                    inactiveTrackColor = Color.White.copy(alpha = 0.14f)
-                )
-            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(28.dp)
+                    .pointerInput(safeDur) {
+                        detectTapGestures { offset ->
+                            val frac = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                            onSeek((frac * safeDur).toLong())
+                        }
+                    }
+                    .pointerInput(safeDur) {
+                        detectHorizontalDragGestures { change, _ ->
+                            change.consume()
+                            val frac = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+                            onSeek((frac * safeDur).toLong())
+                        }
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val trackH = 3.dp.toPx()
+                    val trackY = (size.height - trackH) * 0.5f
+                    val radius = trackH * 0.5f
+                    val activeW = (progress * size.width).coerceIn(0f, size.width)
+                    drawRoundRect(
+                        color = Color(0xFF28282E),
+                        topLeft = Offset(0f, trackY),
+                        size = Size(size.width, trackH),
+                        cornerRadius = CornerRadius(radius, radius)
+                    )
+                    drawRoundRect(
+                        color = SonoraColors.Alabaster,
+                        topLeft = Offset(0f, trackY),
+                        size = Size(activeW, trackH),
+                        cornerRadius = CornerRadius(radius, radius)
+                    )
+                    drawCircle(
+                        color = SonoraColors.Alabaster,
+                        radius = 5.5.dp.toPx(),
+                        center = Offset(activeW.coerceIn(5.5.dp.toPx(), size.width - 5.5.dp.toPx()), size.height * 0.5f)
+                    )
+                }
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -568,6 +613,10 @@ fun CarCockpitScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(SonoraColors.Obsidian)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) {}
             .systemBarsPadding()
             .padding(20.dp),
         verticalArrangement = Arrangement.SpaceBetween

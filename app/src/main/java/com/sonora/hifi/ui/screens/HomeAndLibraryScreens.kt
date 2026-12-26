@@ -145,10 +145,11 @@ fun HomeScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
+            .background(SonoraColors.Obsidian)
             .background(
                 Brush.verticalGradient(
                     colorStops = arrayOf(
-                        0.0f to Color.White.copy(alpha = 0.055f),
+                        0.0f to Color(0xFF151519),
                         0.26f to SonoraColors.Obsidian,
                         1.0f to SonoraColors.Obsidian
                     )

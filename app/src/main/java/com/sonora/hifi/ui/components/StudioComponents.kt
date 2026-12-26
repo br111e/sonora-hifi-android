@@ -467,7 +467,7 @@ fun MiniPlayerBar(
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 4.dp)
             .clip(RoundedCornerShape(16.dp))
-            .background(Color(0xEB141418))
+            .background(Color(0xFF141418))
             .border(1.dp, SonoraColors.Hairline, RoundedCornerShape(16.dp))
             .clickable { onOpenNowPlaying() }
     ) {

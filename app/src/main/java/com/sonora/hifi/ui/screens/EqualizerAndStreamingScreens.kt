@@ -4,6 +4,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,8 +35,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -47,12 +47,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -386,17 +389,63 @@ fun EqualizerScreen(
                             color = if (eqState.enabled) SonoraColors.Alabaster else SonoraColors.StoneDim
                         )
                     }
-                    Slider(
-                        value = eqState.preAmpDb,
-                        onValueChange = onUpdatePreAmp,
-                        valueRange = -6f..6f,
-                        enabled = eqState.enabled,
-                        colors = SliderDefaults.colors(
-                            thumbColor = SonoraColors.Alabaster,
-                            activeTrackColor = SonoraColors.Alabaster,
-                            inactiveTrackColor = Color.White.copy(alpha = 0.14f)
-                        )
-                    )
+                    val preAmpNorm = ((eqState.preAmpDb + 6f) / 12f).coerceIn(0f, 1f)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(26.dp)
+                            .pointerInput(eqState.enabled) {
+                                if (!eqState.enabled) return@pointerInput
+                                detectTapGestures { offset ->
+                                    val norm = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                                    val db = -6f + norm * 12f
+                                    onUpdatePreAmp((db * 2f).roundToInt() / 2f)
+                                }
+                            }
+                            .pointerInput(eqState.enabled) {
+                                if (!eqState.enabled) return@pointerInput
+                                detectHorizontalDragGestures { change, _ ->
+                                    change.consume()
+                                    val norm = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+                                    val db = -6f + norm * 12f
+                                    onUpdatePreAmp((db * 2f).roundToInt() / 2f)
+                                }
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val trackH = 3.dp.toPx()
+                            val trackY = (size.height - trackH) * 0.5f
+                            val radius = trackH * 0.5f
+                            val midX = size.width * 0.5f
+                            val thumbX = (preAmpNorm * size.width).coerceIn(5.dp.toPx(), size.width - 5.dp.toPx())
+                            drawRoundRect(
+                                color = Color(0xFF28282E),
+                                topLeft = Offset(0f, trackY),
+                                size = Size(size.width, trackH),
+                                cornerRadius = CornerRadius(radius, radius)
+                            )
+                            drawLine(
+                                color = Color.White.copy(alpha = 0.22f),
+                                start = Offset(midX, 4.dp.toPx()),
+                                end = Offset(midX, size.height - 4.dp.toPx()),
+                                strokeWidth = 1f
+                            )
+                            val fillStart = minOf(midX, thumbX)
+                            val fillW = kotlin.math.abs(thumbX - midX)
+                            drawRoundRect(
+                                color = if (eqState.enabled) SonoraColors.Alabaster else SonoraColors.StoneDim,
+                                topLeft = Offset(fillStart, trackY),
+                                size = Size(fillW, trackH),
+                                cornerRadius = CornerRadius(radius, radius)
+                            )
+                            drawCircle(
+                                color = if (eqState.enabled) SonoraColors.Alabaster else SonoraColors.StoneDim,
+                                radius = 5.dp.toPx(),
+                                center = Offset(thumbX, size.height * 0.5f)
+                            )
+                        }
+                    }
                 }
             }
         }
