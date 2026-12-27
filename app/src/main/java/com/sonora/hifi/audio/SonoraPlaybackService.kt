@@ -218,6 +218,17 @@ class SonoraPlaybackService : MediaLibraryService() {
         return mediaLibrarySession
     }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        when (level) {
+            android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW,
+            android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL,
+            android.content.ComponentCallbacks2.TRIM_MEMORY_MODERATE,
+            android.content.ComponentCallbacks2.TRIM_MEMORY_COMPLETE ->
+                com.sonora.hifi.ui.components.CoverMemory.clear()
+        }
+    }
+
     override fun onTaskRemoved(rootIntent: Intent?) {
         val p = mediaLibrarySession?.player
         if (p == null || !p.playWhenReady || p.mediaItemCount == 0) {

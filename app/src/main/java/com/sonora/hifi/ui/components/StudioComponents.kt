@@ -100,8 +100,9 @@ fun demoCoverDrawableRes(trackIdOrTitle: String): Int? {
 }
 
 /** Shared downsampled cover cache — keeps RAM low on 4 GB devices. */
-private object CoverMemory {
-    private val maxKb = (Runtime.getRuntime().maxMemory() / 1024 / 8).toInt().coerceIn(8 * 1024, 24 * 1024)
+internal object CoverMemory {
+    // 4 GB phone (Samsung A07 dkk) heap-nya kecil: cap 12 MB, bukan 24 MB.
+    private val maxKb = (Runtime.getRuntime().maxMemory() / 1024 / 16).toInt().coerceIn(6 * 1024, 12 * 1024)
     private val cache = object : LruCache<String, ImageBitmap>(maxKb) {
         override fun sizeOf(key: String, value: ImageBitmap): Int =
             (value.width * value.height * 4 / 1024).coerceAtLeast(1)
@@ -109,6 +110,9 @@ private object CoverMemory {
 
     fun get(key: String): ImageBitmap? = cache.get(key)
     fun put(key: String, bmp: ImageBitmap) { cache.put(key, bmp) }
+
+    /** Dipanggil saat sistem minta memori (app pindah ke background / RAM sempit). */
+    fun clear() { runCatching { cache.evictAll() } }
 
     fun decodeDownsampled(bytes: ByteArray, targetPx: Int): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
