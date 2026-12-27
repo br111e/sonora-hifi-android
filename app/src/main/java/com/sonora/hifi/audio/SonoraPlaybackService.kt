@@ -154,6 +154,13 @@ class SonoraPlaybackService : MediaLibraryService() {
             .setBufferDurationsMs(15_000, 30_000, 2_000, 4_000)
             .build()
 
+        // Satu audio session untuk seluruh proses: efek EQ/DSP dibuat SEKALI, bukan tiap lagu.
+        // Tanpa ini setiap track baru (ExoPlayer ganti audio session id) membuat DynamicsProcessing
+        // + Virtualizer baru terus-menerus → native audio effect menumpuk dan di HP RAM 2/4 GB
+        // app force close setelah beberapa lagu.
+        val audioManager = getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+        val fixedAudioSessionId = runCatching { audioManager.generateAudioSessionId() }.getOrDefault(0)
+
         player = ExoPlayer.Builder(this, renderersFactory)
             .setLoadControl(loadControl)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
@@ -161,13 +168,17 @@ class SonoraPlaybackService : MediaLibraryService() {
             .setHandleAudioBecomingNoisy(true)
             .build()
 
+        if (fixedAudioSessionId != 0) {
+            runCatching { player.setAudioSessionId(fixedAudioSessionId) }
+        }
+
         val repo = (applicationContext as? SonoraApplication)?.repository
         val initialEq = repo?.eqState?.value ?: EqState()
 
         player.addListener(object : Player.Listener {
             override fun onAudioSessionIdChanged(audioSessionId: Int) {
                 val eq = repo?.eqState?.value ?: initialEq
-                AudioSessionBridge.updateSession(audioSessionId, eq)
+                AudioSessionBridge.updateSession(if (fixedAudioSessionId != 0) fixedAudioSessionId else audioSessionId, eq)
             }
 
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
@@ -190,12 +201,13 @@ class SonoraPlaybackService : MediaLibraryService() {
                 audioSessionId: Int
             ) {
                 val eq = repo?.eqState?.value ?: initialEq
-                AudioSessionBridge.updateSession(audioSessionId, eq)
+                AudioSessionBridge.updateSession(if (fixedAudioSessionId != 0) fixedAudioSessionId else audioSessionId, eq)
             }
         })
 
-        if (player.audioSessionId != 0) {
-            AudioSessionBridge.updateSession(player.audioSessionId, initialEq)
+        val sessionForDsp = if (fixedAudioSessionId != 0) fixedAudioSessionId else player.audioSessionId
+        if (sessionForDsp != 0) {
+            AudioSessionBridge.updateSession(sessionForDsp, initialEq)
         }
 
         mediaLibrarySession = MediaLibrarySession.Builder(this, player, LibraryCallback())

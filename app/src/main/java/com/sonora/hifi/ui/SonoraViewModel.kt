@@ -303,7 +303,6 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
                 mc.addListener(object : Player.Listener {
                     override fun onIsPlayingChanged(isPlaying: Boolean) {
                         _isPlaying.value = isPlaying
-                        if (isPlaying) consecutiveErrors = 0
                     }
 
                     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -344,6 +343,10 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
                     _isPlaying.value = mc.isPlaying
                 }
                 if (_isPlaying.value) {
+                    // Reset hitungan gagal hanya kalau lagu beneran jalan > 10 detik.
+                    // Kalau langsung di-reset begitu isPlaying=true, playlist yang semua lagunya
+                    // gagal (403) bisa auto-skip berputar terus tanpa pernah kena batas 6.
+                    if (_positionMs.value > 10_000L) consecutiveErrors = 0
                     phase += 0.28f
                     val gains = eqState.value.bandGainsDb
                     val bars = List(24) { i ->
