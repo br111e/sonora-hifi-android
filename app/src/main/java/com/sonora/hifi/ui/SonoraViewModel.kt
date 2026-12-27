@@ -33,6 +33,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlin.random.Random
 
 enum class LibraryFilter {
     ALL, OFFLINE, LOCAL, STREAMING, LIKED
@@ -157,6 +158,47 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
     private var activeQueue: List<Track> = emptyList()
     private var queueIsPlaylist: Boolean = false
 
+    // Shuffle: satu urutan acak per antrean (Fisher-Yates), disimpan sampai antrean berganti.
+    private var shuffleQueueIds: List<String> = emptyList()
+    private var shuffleOrder: MutableList<Int> = mutableListOf()
+
+    private fun ensureShuffleOrder(q: List<Track>, curIdx: Int) {
+        val ids = q.map { it.id }
+        if (shuffleQueueIds == ids && shuffleOrder.size == q.size && shuffleOrder.isNotEmpty()) return
+        shuffleQueueIds = ids
+        val order = q.indices.toMutableList()
+        for (i in order.lastIndex downTo 1) {
+            val j = Random.nextInt(i + 1)
+            val t = order[i]; order[i] = order[j]; order[j] = t
+        }
+        // Lagu yang sedang diputar jadi posisi pertama supaya "next" tidak mengulang lagu itu.
+        if (curIdx in order) {
+            order.remove(curIdx)
+            order.add(0, curIdx)
+        }
+        shuffleOrder = order
+    }
+
+    /** Index tujuan saat shuffle aktif: urutan acak yang konsisten, satu siklus penuh lalu diacak ulang. */
+    private fun nextShuffledIndex(q: List<Track>, curIdx: Int): Int {
+        if (q.size <= 1) return 0
+        ensureShuffleOrder(q, curIdx)
+        val pos = shuffleOrder.indexOf(curIdx)
+        if (pos >= 0 && pos + 1 < shuffleOrder.size) return shuffleOrder[pos + 1]
+        // Siklus selesai: acak ulang, jangan langsung mengulang lagu yang barusan diputar.
+        val next = q.indices.toMutableList()
+        for (i in next.lastIndex downTo 1) {
+            val j = Random.nextInt(i + 1)
+            val t = next[i]; next[i] = next[j]; next[j] = t
+        }
+        if (next.size > 1 && next.first() == curIdx) {
+            val swapWith = 1 + Random.nextInt(next.size - 1)
+            val t = next[0]; next[0] = next[swapWith]; next[swapWith] = t
+        }
+        shuffleOrder = next
+        return next.first()
+    }
+
     init {
         detector.start()
         _currentTrack.value = tracks.value.firstOrNull()
@@ -199,13 +241,24 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
             return
         }
         val curIdx = q.indexOfFirst { it.id == _currentTrack.value?.id }
+        consecutiveErrors++
+        // Shuffle aktif: selalu lanjut acak di dalam antrean, jangan pernah lari ke radio.
+        if (_shuffleEnabled.value && q.size > 1) {
+            val nextIdx = nextShuffledIndex(q, curIdx)
+            if (nextIdx != curIdx) playTrack(q[nextIdx], q)
+            return
+        }
+        // Playlist: lanjut ke lagu berikutnya (putar ulang dari awal kalau sudah di ujung), tetap di playlist.
+        if (queueIsPlaylist) {
+            val nextIdx = if (curIdx < 0 || curIdx >= q.lastIndex) 0 else curIdx + 1
+            playTrack(q[nextIdx], q)
+            return
+        }
         if (curIdx == q.lastIndex) {
             // lagu terakhir gagal -> coba rekomendasi YouTube
-            consecutiveErrors++
             loadRelatedAndPlay(q)
             return
         }
-        consecutiveErrors++
         skipNext()
     }
 
@@ -270,7 +323,7 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
                             val q = activeQueue.ifEmpty { tracks.value }
                             val idx = q.indexOfFirst { it.id == _currentTrack.value?.id }
                             val hasMore = idx in 0 until q.lastIndex
-                            if (_repeatMode.value == Player.REPEAT_MODE_ALL || hasMore) {
+                            if (_shuffleEnabled.value || _repeatMode.value == Player.REPEAT_MODE_ALL || hasMore) {
                                 skipNext()
                             }
                         }
@@ -402,26 +455,24 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
         val q = activeQueue.ifEmpty { tracks.value }
         if (q.isEmpty()) return
         val curIdx = q.indexOfFirst { it.id == _currentTrack.value?.id }
+
+        // Shuffle dicek paling awal: acak di dalam antrean, jangan pernah pindah ke radio.
+        if (_shuffleEnabled.value && q.size > 1) {
+            playTrack(q[nextShuffledIndex(q, curIdx)], q)
+            return
+        }
+
         if (curIdx == q.lastIndex || curIdx < 0) {
             if (queueIsPlaylist) {
                 // Playlist: muter ulang dari lagu pertama, JANGAN lari ke rekomendasi YouTube.
-                if (q.isNotEmpty()) playTrack(q.first(), q)
+                playTrack(q.first(), q)
                 return
             }
-            if (!_shuffleEnabled.value) {
-                // Ujung antrean non-playlist: ambil rekomendasi YouTube (radio).
-                loadRelatedAndPlay(q)
-                return
-            }
+            // Ujung antrean non-playlist: ambil rekomendasi YouTube (radio).
+            loadRelatedAndPlay(q)
+            return
         }
-        val nextIdx = if (_shuffleEnabled.value && q.size > 1) {
-            (q.indices - curIdx).random()
-        } else if (curIdx in 0 until q.lastIndex) {
-            curIdx + 1
-        } else {
-            0
-        }
-        playTrack(q[nextIdx], q)
+        playTrack(q[curIdx + 1], q)
     }
 
     private var loadingRelated = false
@@ -476,6 +527,9 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
     fun toggleShuffle() {
         val next = !_shuffleEnabled.value
         _shuffleEnabled.value = next
+        // Urutan acak dibangun ulang dari lagu yang sedang diputar saat shuffle dinyalakan.
+        shuffleQueueIds = emptyList()
+        shuffleOrder = mutableListOf()
         controller?.shuffleModeEnabled = next
         showToast(if (next) "Acak aktif" else "Acak nonaktif")
     }

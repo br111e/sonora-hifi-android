@@ -84,6 +84,37 @@ class YouTubeMusicClient {
     @Volatile private var lastGoodPiped: String? = null
     @Volatile private var lastGoodInvidious: String? = null
 
+    /** Invidious/Piped instance list hasil refresh dari direktori publik (30 menit TTL). */
+    @Volatile private var dynamicInvidious: List<String> = emptyList()
+    @Volatile private var instancesFetchedAt: Long = 0L
+    private val instancesLock = Any()
+
+    /** Ambil daftar instance Invidious yang masih hidup dari api.invidious.io (best-effort). */
+    private fun refreshInstancesIfStale() {
+        val now = System.currentTimeMillis()
+        if (now - instancesFetchedAt < 30 * 60 * 1000L) return
+        synchronized(instancesLock) {
+            if (now - instancesFetchedAt < 30 * 60 * 1000L) return
+            instancesFetchedAt = now
+            runCatching {
+                val body = getJson("https://api.invidious.io/instances.json?sort_by=type,users")
+                    ?: return@runCatching
+                val arr = JSONArray(body)
+                val out = mutableListOf<String>()
+                for (i in 0 until arr.length()) {
+                    val entry = arr.optJSONArray(i) ?: continue
+                    val info = entry.optJSONObject(1) ?: continue
+                    if (!info.optString("type").equals("https", ignoreCase = true)) continue
+                    val monitor = info.optJSONObject("monitor")
+                    if (monitor != null && monitor.optBoolean("down", false)) continue
+                    val uri = info.optString("uri").trimEnd('/')
+                    if (uri.startsWith("https://") && uri !in out) out += uri
+                }
+                if (out.isNotEmpty()) dynamicInvidious = out.take(12)
+            }
+        }
+    }
+
     private fun getJson(url: String): String? {
         return try {
             val req = Request.Builder()
@@ -378,9 +409,11 @@ class YouTubeMusicClient {
     }
 
     private fun invidiousCandidates(): List<String> {
+        refreshInstancesIfStale()
         val list = mutableListOf<String>()
         lastGoodInvidious?.let { list += it }
         for (b in DEFAULT_INVIDIOUS) if (b !in list) list += b
+        for (b in dynamicInvidious) if (b !in list) list += b
         return list
     }
 

@@ -31,13 +31,17 @@ object SonoraTubeClient {
         }
     }
 
-    // Dec 2026: ANDROID_VR now requires a GVS PO token -> all stream URLs 403.
-    // VISION_OS still returns direct adaptive URLs that download HTTP 200 without a PO token.
+    // Dec 2026: ANDROID_VR requires a GVS PO token. VISIONOS/IOS/IPADOS and the VR clients still
+    // return direct adaptive URLs that answer HTTP 206 past the 1.5 MB probe when visitorData is set.
+    // Order: clients that gave 206 at the 1.5 MB probe first (see verifyStreamPlayable).
     private val playerClients = listOf(
         YouTubeClient.VISIONOS,
-        YouTubeClient.ANDROID_VR_1_61_48,
         YouTubeClient.IOS,
-        YouTubeClient.ANDROID_VR_1_43_32
+        YouTubeClient.IPADOS,
+        YouTubeClient.ANDROID_VR_NO_AUTH,
+        YouTubeClient.ANDROID_VR_1_61_48,
+        YouTubeClient.ANDROID_VR_1_43_32,
+        YouTubeClient.ANDROID_VR_1_65_10
     )
 
     /** VISIONOS needs a visitorData id to clear YouTube's bot check (as in upstream Sonora). */
