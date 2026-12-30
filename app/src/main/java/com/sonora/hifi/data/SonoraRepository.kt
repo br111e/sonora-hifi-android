@@ -416,6 +416,22 @@ class SonoraRepository(private val context: Context) {
 
     val lastTrack: Track? get() = persisted.lastTrack
 
+    val lastQueue: List<String> get() = persisted.lastQueue
+    val lastQueueIsPlaylist: Boolean get() = persisted.lastQueueIsPlaylist
+
+    fun trackById(id: String): Track? =
+        catalog[id] ?: _tracks.value.firstOrNull { it.id == id } ?: _searchResults.value.firstOrNull { it.id == id }
+
+    /** Simpan antrean aktif supaya setelah app dimatikan paksa, Play tetap di playlist yang sama. */
+    fun setLastQueue(trackIds: List<String>, isPlaylist: Boolean, tracks: List<Track> = emptyList()) {
+        val merged = if (tracks.isEmpty()) persisted.savedTracks
+            else (tracks + persisted.savedTracks).distinctBy { it.id }.take(400)
+        if (persisted.lastQueue == trackIds && persisted.lastQueueIsPlaylist == isPlaylist && merged === persisted.savedTracks) return
+        persisted = persisted.copy(lastQueue = trackIds, lastQueueIsPlaylist = isPlaylist, savedTracks = merged)
+        if (tracks.isNotEmpty()) registerTracks(tracks)
+        saveStore()
+    }
+
     fun setLastTrack(track: Track) {
         if (persisted.lastTrack?.id == track.id) return
         persisted = persisted.copy(lastTrack = track, savedTracks = (listOf(track) + persisted.savedTracks).distinctBy { it.id }.take(400))

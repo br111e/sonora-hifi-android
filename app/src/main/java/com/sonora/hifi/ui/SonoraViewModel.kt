@@ -211,6 +211,27 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
             } else if (_currentTrack.value == null) {
                 _currentTrack.value = tracks.value.firstOrNull()
             }
+            // Pulihkan antrean terakhir (playlist / album / hasil pencarian) supaya Play tidak
+            // mencampur dengan semua lagu di perangkat setelah force close.
+            val savedQueue = repo.lastQueue.mapNotNull { id -> repo.trackById(id) }
+            if (savedQueue.isNotEmpty()) {
+                val ids = savedQueue.map { it.id }
+                val wasPlaylist = repo.lastQueueIsPlaylist ||
+                    repo.isPlaylistQueue(ids) ||
+                    repo.playlistTracks.value.values.any { pl -> pl.map { it.id } == ids }
+                if (wasPlaylist || ids.contains(restored?.id)) {
+                    activeQueue = savedQueue
+                    queueIsPlaylist = wasPlaylist
+                }
+                val cur = _currentTrack.value
+                if (cur != null && savedQueue.none { it.id == cur.id }) {
+                    val idx = savedQueue.indexOfFirst { it.id == cur.id }
+                    if (idx < 0 && wasPlaylist) {
+                        // current tidak ada di antrean tersimpan -> pakai lagu pertama antrean
+                        _currentTrack.value = savedQueue.first()
+                    }
+                }
+            }
             _currentTrack.value?.let { refreshLyrics(it) }
         }
         connectMediaController()
@@ -410,6 +431,7 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
 
             activeQueue = filteredQueue.map { if (it.id == resolvedSelected.id) resolvedSelected else it }
             queueIsPlaylist = repo.isPlaylistQueue(activeQueue.map { it.id })
+            repo.setLastQueue(activeQueue.map { it.id }, queueIsPlaylist, activeQueue)
 
             _currentTrack.value = resolvedSelected
             repo.setLastTrack(resolvedSelected)
@@ -443,7 +465,11 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
     fun togglePlayPause() {
         val mc = controller ?: return
         if (mc.mediaItemCount == 0) {
-            _currentTrack.value?.let { playTrack(it) }
+            // Pakai antrean terakhir (playlist) kalau ada, jangan jatuh ke semua lagu perangkat.
+            _currentTrack.value?.let { cur ->
+                val q = activeQueue.ifEmpty { listOf(cur) }
+                playTrack(cur, q)
+            }
             return
         }
         if (mc.isPlaying) mc.pause() else mc.play()
@@ -535,6 +561,20 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
         shuffleOrder = mutableListOf()
         controller?.shuffleModeEnabled = next
         showToast(if (next) "Acak aktif" else "Acak nonaktif")
+    }
+
+    /** Mulai playlist dalam mode acak: shuffle ON, urutan baru, lagu pertama acak. */
+    fun playShuffled(queue: List<Track>) {
+        if (queue.isEmpty()) return
+        if (!_shuffleEnabled.value) {
+            _shuffleEnabled.value = true
+            controller?.shuffleModeEnabled = true
+        }
+        shuffleQueueIds = emptyList()
+        shuffleOrder = mutableListOf()
+        val start = queue[Random.nextInt(queue.size)]
+        showToast("Acak aktif")
+        playTrack(start, queue)
     }
 
     fun cycleRepeat() {

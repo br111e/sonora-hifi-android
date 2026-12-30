@@ -35,6 +35,9 @@ import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.RepeatOne
+import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.Speaker
 import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material3.CircularProgressIndicator
@@ -491,8 +494,11 @@ fun MiniPlayerBar(
     isLiked: Boolean,
     progressFraction: Float,
     deviceName: String,
+    repeatMode: Int = 1,
     onTogglePlay: () -> Unit,
     onToggleLike: () -> Unit,
+    onNext: () -> Unit = {},
+    onCycleRepeat: () -> Unit = {},
     onOpenNowPlaying: () -> Unit
 ) {
     Box(
@@ -541,6 +547,24 @@ fun MiniPlayerBar(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                }
+
+                IconButton(onClick = onNext, modifier = Modifier.size(32.dp)) {
+                    Icon(
+                        imageVector = Icons.Rounded.SkipNext,
+                        contentDescription = "Lanjut",
+                        tint = SonoraColors.Alabaster,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+
+                IconButton(onClick = onCycleRepeat, modifier = Modifier.size(32.dp)) {
+                    Icon(
+                        imageVector = if (repeatMode == 1) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                        contentDescription = "Ulangi",
+                        tint = if (repeatMode == 0) SonoraColors.StoneMuted else SonoraColors.Alabaster,
+                        modifier = Modifier.size(19.dp)
+                    )
                 }
 
                 IconButton(onClick = onToggleLike, modifier = Modifier.size(34.dp)) {

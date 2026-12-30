@@ -127,6 +127,8 @@ data class PersistedStore(
     val downloadWifiOnly: Boolean = false,
     val savedTracks: List<Track> = emptyList(),
     val lastTrack: Track? = null,
+    val lastQueue: List<String> = emptyList(),
+    val lastQueueIsPlaylist: Boolean = false,
     val lyricOffsets: Map<String, Long> = emptyMap()
 )
 

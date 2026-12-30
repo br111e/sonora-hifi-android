@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
@@ -764,6 +765,7 @@ fun LibraryScreen(
     onCreatePlaylist: (String, String) -> Unit,
     onOpenStreamSources: () -> Unit,
     onPlayTrack: (Track, List<Track>) -> Unit,
+    onShufflePlay: (List<Track>) -> Unit = {},
     onToggleLike: (String) -> Unit,
     onDownloadOffline: (Track) -> Unit,
     onRemoveOffline: (Track) -> Unit,
@@ -822,6 +824,13 @@ fun LibraryScreen(
                         Text("${plTracks.size} lagu", fontSize = 12.sp, color = SonoraColors.StoneMuted)
                     }
                     if (plTracks.isNotEmpty()) {
+                        IconButton(onClick = { onShufflePlay(plTracks) }) {
+                            Icon(
+                                Icons.Rounded.Shuffle,
+                                contentDescription = "Acak playlist",
+                                tint = SonoraColors.Alabaster
+                            )
+                        }
                         IconButton(onClick = { onPlayTrack(plTracks.first(), plTracks) }) {
                             Icon(
                                 Icons.Rounded.PlayArrow,

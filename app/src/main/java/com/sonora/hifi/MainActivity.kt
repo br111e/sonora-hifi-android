@@ -205,8 +205,11 @@ fun SonoraAppRoot(vm: SonoraViewModel = viewModel()) {
                             isLiked = activeTrack.id in likedIds,
                             progressFraction = frac,
                             deviceName = deviceStatus.deviceName,
+                            repeatMode = repeatMode,
                             onTogglePlay = { vm.togglePlayPause() },
                             onToggleLike = { vm.toggleLike(activeTrack.id) },
+                            onNext = { vm.skipNext() },
+                            onCycleRepeat = { vm.cycleRepeat() },
                             onOpenNowPlaying = { showNowPlaying = true }
                         )
                     }
@@ -358,6 +361,7 @@ fun SonoraAppRoot(vm: SonoraViewModel = viewModel()) {
                             onCreatePlaylist = { name, desc -> vm.createPlaylist(name, desc) },
                             onOpenStreamSources = { showStreamSources = true },
                             onPlayTrack = { track, q -> vm.playTrack(track, q) },
+                            onShufflePlay = { q -> vm.playShuffled(q) },
                             onToggleLike = { vm.toggleLike(it) },
                             onDownloadOffline = { vm.downloadOffline(it) },
                             onRemoveOffline = { vm.removeOffline(it) },

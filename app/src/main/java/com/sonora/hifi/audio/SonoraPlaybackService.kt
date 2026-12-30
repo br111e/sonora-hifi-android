@@ -2,6 +2,8 @@ package com.sonora.hifi.audio
 
 import android.content.Context
 import android.content.Intent
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -164,13 +166,61 @@ class SonoraPlaybackService : MediaLibraryService() {
         player = ExoPlayer.Builder(this, renderersFactory)
             .setLoadControl(loadControl)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
-            .setAudioAttributes(audioAttributes, true)
+            .setAudioAttributes(audioAttributes, false)
             .setHandleAudioBecomingNoisy(true)
             .build()
 
         if (fixedAudioSessionId != 0) {
             runCatching { player.setAudioSessionId(fixedAudioSessionId) }
         }
+
+        // Audio focus sendiri (bukan handleAudioFocus bawaan ExoPlayer yang default-nya tidak
+        // ducking penuh). Saat Google Maps / TTS navigasi minta fokus, volume musik diturunkan
+        // ke 12% supaya suara petunjuk jelas terdengar, lalu dikembalikan ke 100%.
+        val audioFocusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(
+                android.media.AudioAttributes.Builder()
+                    .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build()
+            )
+            .setAcceptsDelayedFocusGain(false)
+            .setWillPauseWhenDucked(false)
+            .setOnAudioFocusChangeListener { focusChange ->
+                when (focusChange) {
+                    AudioManager.AUDIOFOCUS_LOSS -> {
+                        player.volume = 1f
+                        player.playWhenReady = false
+                    }
+                    AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
+                    AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                        player.volume = 0.12f
+                    }
+                    AudioManager.AUDIOFOCUS_GAIN -> {
+                        player.volume = 1f
+                    }
+                }
+            }
+            .build()
+        var hasAudioFocus = false
+        fun requestFocus() {
+            if (hasAudioFocus) return
+            runCatching {
+                val res = audioManager.requestAudioFocus(audioFocusRequest)
+                hasAudioFocus = res == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+            }
+        }
+        fun releaseFocus() {
+            if (!hasAudioFocus) return
+            hasAudioFocus = false
+            runCatching { audioManager.abandonAudioFocusRequest(audioFocusRequest) }
+            player.volume = 1f
+        }
+        player.addListener(object : Player.Listener {
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (playWhenReady) requestFocus() else releaseFocus()
+            }
+        })
 
         val repo = (applicationContext as? SonoraApplication)?.repository
         val initialEq = repo?.eqState?.value ?: EqState()
