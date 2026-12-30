@@ -10,7 +10,7 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "app.laras.player"
+        applicationId = "app.symphonia.player"
         minSdk = 24
         targetSdk = 36
         versionCode = 1

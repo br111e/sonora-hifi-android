@@ -1,12 +1,12 @@
-# Laras — Privacy Policy
+# Symphonia — Privacy Policy
 
 Last updated: 31 December 2026
 
-Laras ("the app") is a music player for Android. This policy explains what data the app handles.
+Symphonia ("the app") is a music player for Android. This policy explains what data the app handles.
 
 ## Data we collect
 
-**We do not collect, transmit or sell any personal data.** Laras has no account system, no analytics SDK, no advertising SDK and no developer-operated server.
+**We do not collect, transmit or sell any personal data.** Symphonia has no account system, no analytics SDK, no advertising SDK and no developer-operated server.
 
 ## Data stored on your device only
 
@@ -21,7 +21,7 @@ Clearing the app's data or uninstalling removes all of it.
 
 ## Network connections
 
-Laras connects to the internet only to:
+Symphonia connects to the internet only to:
 
 - search and stream music from public catalogues (YouTube Music via InnerTube, Audius, Piped/Invidious instances, NewPipeExtractor) using your own network;
 - fetch lyrics from LRCLIB and lyrics.ovh;
@@ -45,7 +45,7 @@ The app is not directed at children under 13 and does not knowingly collect data
 
 ## Content and copyright
 
-Laras is a player. Music you play from third-party catalogues or self-hosted servers is not hosted by us; you are responsible for having the right to access that content.
+Symphonia is a player. Music you play from third-party catalogues or self-hosted servers is not hosted by us; you are responsible for having the right to access that content.
 
 ## Changes
 
