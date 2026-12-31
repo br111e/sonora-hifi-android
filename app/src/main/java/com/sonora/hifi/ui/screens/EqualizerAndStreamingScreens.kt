@@ -169,7 +169,7 @@ fun EqualizerScreen(
                     )
                 }
                 Text(
-                    text = "Dolby Atmos diatur oleh HP. Sonora sudah mendukung Dolby/Spatial sistem saat efek aktif — matikan EQ 10-band app ini bila Dolby aktif agar tidak dobel.",
+                    text = "Dolby Atmos diatur oleh HP. ${androidx.compose.ui.res.stringResource(id = com.sonora.hifi.R.string.app_name)} sudah mendukung Dolby/Spatial sistem saat efek aktif — matikan EQ 10-band app ini bila Dolby aktif agar tidak dobel.",
                     fontSize = 11.5.sp,
                     color = SonoraColors.StoneMuted,
                     lineHeight = 16.sp

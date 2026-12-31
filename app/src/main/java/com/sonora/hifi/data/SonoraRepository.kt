@@ -265,6 +265,18 @@ class SonoraRepository(private val context: Context) {
         saveStore()
     }
 
+    /** Returns the verified local file path for a downloaded track, or null if missing/empty. */
+    fun offlinePathFor(trackId: String): String? {
+        val savedPath = persisted.offlinePaths[trackId] ?: return null
+        val f = File(savedPath)
+        return if (f.exists() && f.length() > 1024L) savedPath else null
+    }
+
+    private fun applyOfflineSingle(track: Track): Track {
+        val savedPath = offlinePathFor(track.id) ?: return track
+        return if (track.localOfflinePath == savedPath) track else track.copy(localOfflinePath = savedPath)
+    }
+
     private fun extractYouTubeVideoId(track: Track): String? = when {
         track.uri.startsWith("piped://") -> track.uri.removePrefix("piped://").takeIf { it.isNotBlank() }
         track.id.startsWith("yt_") -> track.id.removePrefix("yt_").takeIf { it.isNotBlank() }
@@ -276,7 +288,19 @@ class SonoraRepository(private val context: Context) {
         forDownload: Boolean = false,
         skipClients: Set<String> = emptySet()
     ): Track {
-        if (track.sourceType == TrackSourceType.PIPED_STREAM && track.localOfflinePath == null) {
+        // Offline-first: ALWAYS prefer verified downloaded file on disk before any network call.
+        val offlinePath = offlinePathFor(track.id)
+            ?: track.localOfflinePath?.takeIf { val f = File(it); f.exists() && f.length() > 1024L }
+        if (offlinePath != null) {
+            return track.copy(
+                localOfflinePath = offlinePath,
+                uri = android.net.Uri.fromFile(File(offlinePath)).toString()
+            )
+        }
+        if (track.sourceType == TrackSourceType.LOCAL || track.sourceType == TrackSourceType.DEMO_HIRES) {
+            return track
+        }
+        if (track.sourceType == TrackSourceType.PIPED_STREAM) {
             val vid = extractYouTubeVideoId(track)
             if (vid != null) {
                 val capKbps = if (forDownload) QualitySettings.downloadKbps else QualitySettings.streamKbps
@@ -479,28 +503,50 @@ class SonoraRepository(private val context: Context) {
         saveStore()
     }
 
-    val lastTrack: Track? get() = persisted.lastTrack
+    private fun sanitizeForPersistence(track: Track): Track {
+        val vid = if (track.sourceType == TrackSourceType.PIPED_STREAM && track.id.startsWith("yt_")) {
+            track.id.removePrefix("yt_").takeIf { it.isNotBlank() }
+        } else null
+        return if (vid != null && !track.uri.startsWith("piped://") && track.localOfflinePath == null) {
+            track.copy(uri = "piped://$vid", streamUrl = "piped://$vid", streamUserAgent = null)
+        } else {
+            track
+        }
+    }
+
+    val lastTrack: Track? get() = persisted.lastTrack?.let { applyOfflineSingle(sanitizeForPersistence(it)) }
 
     val lastQueue: List<String> get() = persisted.lastQueue
     val lastQueueIsPlaylist: Boolean get() = persisted.lastQueueIsPlaylist
 
-    fun trackById(id: String): Track? =
-        catalog[id] ?: _tracks.value.firstOrNull { it.id == id } ?: _searchResults.value.firstOrNull { it.id == id }
+    fun trackById(id: String): Track? {
+        val found = catalog[id]
+            ?: _tracks.value.firstOrNull { it.id == id }
+            ?: _searchResults.value.firstOrNull { it.id == id }
+            ?: persisted.savedTracks.firstOrNull { it.id == id }
+            ?: persisted.lastTrack?.takeIf { it.id == id }
+        return found?.let { applyOfflineSingle(it) }
+    }
 
     /** Simpan antrean aktif supaya setelah app dimatikan paksa, Play tetap di playlist yang sama. */
     fun setLastQueue(trackIds: List<String>, isPlaylist: Boolean, tracks: List<Track> = emptyList()) {
-        val merged = if (tracks.isEmpty()) persisted.savedTracks
-            else (tracks + persisted.savedTracks).distinctBy { it.id }.take(400)
+        val cleaned = tracks.map(::sanitizeForPersistence)
+        val merged = if (cleaned.isEmpty()) persisted.savedTracks
+            else (cleaned + persisted.savedTracks).distinctBy { it.id }.take(400)
         if (persisted.lastQueue == trackIds && persisted.lastQueueIsPlaylist == isPlaylist && merged === persisted.savedTracks) return
         persisted = persisted.copy(lastQueue = trackIds, lastQueueIsPlaylist = isPlaylist, savedTracks = merged)
-        if (tracks.isNotEmpty()) registerTracks(tracks)
+        if (cleaned.isNotEmpty()) registerTracks(cleaned)
         saveStore()
     }
 
     fun setLastTrack(track: Track) {
-        if (persisted.lastTrack?.id == track.id) return
-        persisted = persisted.copy(lastTrack = track, savedTracks = (listOf(track) + persisted.savedTracks).distinctBy { it.id }.take(400))
-        registerTracks(listOf(track))
+        val cleaned = applyOfflineSingle(sanitizeForPersistence(track))
+        if (persisted.lastTrack?.id == cleaned.id && persisted.lastTrack?.localOfflinePath == cleaned.localOfflinePath) return
+        persisted = persisted.copy(
+            lastTrack = cleaned,
+            savedTracks = (listOf(cleaned) + persisted.savedTracks).distinctBy { it.id }.take(400)
+        )
+        registerTracks(listOf(cleaned))
         saveStore()
     }
 

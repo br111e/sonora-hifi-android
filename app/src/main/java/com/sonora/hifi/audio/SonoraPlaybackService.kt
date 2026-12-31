@@ -227,12 +227,19 @@ class SonoraPlaybackService : MediaLibraryService() {
             val resolved = withContext(Dispatchers.IO) {
                 runCatching { repo.resolvePlayableTrack(queue[targetIdx]) }.getOrNull() ?: queue[targetIdx]
             }
-            if (resolved.uri.startsWith("piped://") && resolved.localOfflinePath == null) {
-                AudioSessionBridge.reportError("Gagal memuat lagu berikutnya (HTTP 403)")
+            val offlinePath = repo.offlinePathFor(resolved.id) ?: resolved.localOfflinePath
+            if (offlinePath == null && resolved.uri.startsWith("piped://")) {
+                AudioSessionBridge.reportError("Offline / gagal memuat lagu berikutnya")
                 return@launch
             }
-            val playableUri = resolved.localOfflinePath?.let { "file://$it" } ?: resolved.uri
-            AudioSessionBridge.registerStreamUserAgent(playableUri, resolved.streamUserAgent)
+            val playableUri = if (offlinePath != null) {
+                Uri.fromFile(java.io.File(offlinePath)).toString()
+            } else {
+                resolved.uri
+            }
+            if (offlinePath == null) {
+                AudioSessionBridge.registerStreamUserAgent(playableUri, resolved.streamUserAgent)
+            }
             repo.setLastTrack(resolved)
             val item = MediaItem.Builder()
                 .setMediaId(resolved.id)
@@ -622,7 +629,7 @@ class SonoraPlaybackService : MediaLibraryService() {
         }
 
         private fun toAutoMediaItem(track: com.sonora.hifi.model.Track): MediaItem {
-            val playableUri = track.localOfflinePath?.let { "file://$it" } ?: track.uri
+            val playableUri = track.localOfflinePath?.let { Uri.fromFile(java.io.File(it)).toString() } ?: track.uri
             return MediaItem.Builder()
                 .setMediaId(track.id)
                 .setUri(playableUri)

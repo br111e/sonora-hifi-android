@@ -182,7 +182,7 @@ fun HomeScreen(
                     ) {
                         Image(
                             painter = painterResource(id = R.drawable.sonora_brand_logo),
-                            contentDescription = "Sonora",
+                            contentDescription = androidx.compose.ui.res.stringResource(id = R.string.app_name),
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
                                 .size(30.dp)
@@ -190,7 +190,7 @@ fun HomeScreen(
                                 .border(1.dp, SonoraColors.Hairline, RoundedCornerShape(8.dp))
                         )
                         Text(
-                            text = "Sonora",
+                            text = androidx.compose.ui.res.stringResource(id = R.string.app_name),
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = (-0.4).sp,

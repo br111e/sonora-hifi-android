@@ -424,30 +424,71 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    private fun hasInternet(): Boolean {
+        return try {
+            val cm = getApplication<Application>().getSystemService(android.content.Context.CONNECTIVITY_SERVICE)
+                as? android.net.ConnectivityManager ?: return true
+            val net = cm.activeNetwork ?: return false
+            val caps = cm.getNetworkCapabilities(net) ?: return false
+            caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        } catch (_: Throwable) {
+            true
+        }
+    }
+
     fun playTrack(track: Track, queueTracks: List<Track> = tracks.value) {
-        if (_offlineOnlyMode.value && !track.isOfflineAvailable) {
+        val knownOfflinePath = repo.offlinePathFor(track.id) ?: track.localOfflinePath
+        val effectiveTrack = if (knownOfflinePath != null) track.copy(localOfflinePath = knownOfflinePath) else track
+
+        if (_offlineOnlyMode.value && !effectiveTrack.isOfflineAvailable) {
             showToast("Mode Offline aktif: unduh lagu ini dulu untuk diputar offline.")
             return
         }
         viewModelScope.launch {
-            if (track.uri.startsWith("piped://") && track.localOfflinePath == null) {
+            val isAlreadyLocal = effectiveTrack.sourceType == TrackSourceType.LOCAL ||
+                effectiveTrack.sourceType == TrackSourceType.DEMO_HIRES ||
+                knownOfflinePath != null
+
+            if (!isAlreadyLocal && effectiveTrack.uri.startsWith("piped://")) {
+                if (!hasInternet()) {
+                    showToast("Offline: \"${effectiveTrack.title}\" belum diunduh.")
+                    if (_offlineOnlyMode.value || queueTracks.any { repo.offlinePathFor(it.id) != null || it.isOfflineAvailable }) {
+                        autoSkipAfterFailure()
+                    }
+                    return@launch
+                }
                 showToast("Memuat stream...")
             }
-            val resolvedSelected = repo.resolvePlayableTrack(track)
-            if (resolvedSelected.uri.startsWith("piped://") && resolvedSelected.localOfflinePath == null) {
-                val d = YouTubeMusicClient.lastDiagnostics
-                showToast("Stream YouTube diblokir (HTTP 403). " + (if (d.isNotBlank()) "[$d]" else "Coba matikan VPN atau putar lagu Audius / Lokal."))
+
+            val resolvedSelected = repo.resolvePlayableTrack(effectiveTrack)
+            val resolvedOfflinePath = repo.offlinePathFor(resolvedSelected.id) ?: resolvedSelected.localOfflinePath
+            val isPlayableOffline = resolvedOfflinePath != null ||
+                resolvedSelected.sourceType == TrackSourceType.LOCAL ||
+                resolvedSelected.sourceType == TrackSourceType.DEMO_HIRES
+
+            if (!isPlayableOffline && resolvedSelected.uri.startsWith("piped://")) {
+                if (!hasInternet()) {
+                    showToast("Offline: \"${resolvedSelected.title}\" belum diunduh.")
+                } else {
+                    val d = YouTubeMusicClient.lastDiagnostics
+                    showToast("Stream YouTube diblokir (HTTP 403). " + (if (d.isNotBlank()) "[$d]" else "Coba matikan VPN atau putar lagu Audius / Lokal."))
+                }
                 autoSkipAfterFailure()
                 return@launch
             }
 
             val filteredQueue = if (_offlineOnlyMode.value) {
-                queueTracks.filter { it.isOfflineAvailable }
+                queueTracks.filter { repo.offlinePathFor(it.id) != null || it.isOfflineAvailable }
             } else {
                 queueTracks
             }.ifEmpty { listOf(resolvedSelected) }
 
-            activeQueue = filteredQueue.map { if (it.id == resolvedSelected.id) resolvedSelected else it }
+            activeQueue = filteredQueue.map { qTrack ->
+                when {
+                    qTrack.id == resolvedSelected.id -> resolvedSelected
+                    else -> repo.offlinePathFor(qTrack.id)?.let { p -> qTrack.copy(localOfflinePath = p) } ?: qTrack
+                }
+            }
             queueIsPlaylist = repo.isPlaylistQueue(activeQueue.map { it.id })
             repo.setLastQueue(activeQueue.map { it.id }, queueIsPlaylist, activeQueue)
 
@@ -456,8 +497,14 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
             _durationMs.value = resolvedSelected.durationMs
             refreshLyrics(resolvedSelected)
 
-            val playableUri = resolvedSelected.localOfflinePath?.let { "file://$it" } ?: resolvedSelected.uri
-            AudioSessionBridge.registerStreamUserAgent(playableUri, resolvedSelected.streamUserAgent)
+            val playableUri = if (resolvedOfflinePath != null) {
+                Uri.fromFile(java.io.File(resolvedOfflinePath)).toString()
+            } else {
+                resolvedSelected.uri
+            }
+            if (resolvedOfflinePath == null) {
+                AudioSessionBridge.registerStreamUserAgent(playableUri, resolvedSelected.streamUserAgent)
+            }
 
             val mediaItem = MediaItem.Builder()
                 .setMediaId(resolvedSelected.id)
@@ -656,9 +703,10 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             showToast("Mengunduh \"${track.title}\" untuk offline...")
             val res = repo.downloadTrackOffline(track)
-            res.onSuccess {
+            res.onSuccess { path ->
+                activeQueue = activeQueue.map { if (it.id == track.id) it.copy(localOfflinePath = path) else it }
                 if (_currentTrack.value?.id == track.id) {
-                    _currentTrack.value = tracks.value.find { it.id == track.id } ?: _currentTrack.value
+                    _currentTrack.value = tracks.value.find { it.id == track.id } ?: _currentTrack.value?.copy(localOfflinePath = path)
                 }
                 showToast("Tersedia offline: ${track.title}")
             }.onFailure { err ->
