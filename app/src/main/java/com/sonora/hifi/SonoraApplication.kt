@@ -18,11 +18,16 @@ class SonoraApplication : Application() {
     // Lepas cache cover biar proses Sonora nggak di-kill LMK dan lagu tetap jalan.
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        when (level) {
-            ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW,
-            ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL,
-            ComponentCallbacks2.TRIM_MEMORY_MODERATE,
-            ComponentCallbacks2.TRIM_MEMORY_COMPLETE -> CoverMemory.clear()
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN ||
+            level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+            level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
+        ) {
+            CoverMemory.clear()
         }
+    }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        CoverMemory.clear()
     }
 }

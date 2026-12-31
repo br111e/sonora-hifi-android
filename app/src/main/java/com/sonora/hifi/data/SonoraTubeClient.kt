@@ -9,7 +9,6 @@ import com.sonora.hifi.model.Track
 import com.sonora.hifi.model.TrackSourceType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withContext
 
 /**
  * YouTube Music engine adapted from the Sonora reference client (xvly0/Sonora):
@@ -141,12 +140,14 @@ object SonoraTubeClient {
         videoId: String,
         verifier: (String, String) -> Boolean,
         diag: MutableList<String>? = null,
-        maxKbps: Int = 0
+        maxKbps: Int = 0,
+        skipClients: Set<String> = emptySet()
     ): YtAudioStream? = withContext(Dispatchers.IO) {
         if (videoId.isBlank()) return@withContext null
         ensureLocale()
         ensureVisitorData()
         for (client in playerClients) {
+            if (client.clientName in skipClients) continue
             val pr = runCatching {
                 YouTube.player(videoId = videoId, client = client).getOrNull()
             }.getOrNull()
@@ -176,7 +177,8 @@ object SonoraTubeClient {
                         mimeType = audio.mimeType,
                         sampleRateHz = audio.audioSampleRate ?: 48000,
                         bitDepth = 16,
-                        userAgent = client.userAgent
+                        userAgent = client.userAgent,
+                        clientName = client.clientName
                     )
                 }
             }

@@ -265,21 +265,38 @@ class SonoraRepository(private val context: Context) {
         saveStore()
     }
 
-    suspend fun resolvePlayableTrack(track: Track, forDownload: Boolean = false): Track {
+    private fun extractYouTubeVideoId(track: Track): String? = when {
+        track.uri.startsWith("piped://") -> track.uri.removePrefix("piped://").takeIf { it.isNotBlank() }
+        track.id.startsWith("yt_") -> track.id.removePrefix("yt_").takeIf { it.isNotBlank() }
+        else -> null
+    }
+
+    suspend fun resolvePlayableTrack(
+        track: Track,
+        forDownload: Boolean = false,
+        skipClients: Set<String> = emptySet()
+    ): Track {
         if (track.sourceType == TrackSourceType.PIPED_STREAM && track.localOfflinePath == null) {
-            val vid = track.uri.removePrefix("piped://")
-            val capKbps = if (forDownload) QualitySettings.downloadKbps else QualitySettings.streamKbps
-            val stream = streamClient.resolveYouTubeAudio(persisted.navidromeConfig.pipedInstanceUrl, vid, capKbps)
-            if (stream != null) {
-                return track.copy(
-                    uri = stream.url,
-                    streamUrl = stream.url,
-                    streamUserAgent = stream.userAgent,
-                    codec = stream.codec,
-                    bitrateKbps = stream.bitrateKbps,
-                    sampleRateHz = stream.sampleRateHz,
-                    bitDepth = stream.bitDepth
+            val vid = extractYouTubeVideoId(track)
+            if (vid != null) {
+                val capKbps = if (forDownload) QualitySettings.downloadKbps else QualitySettings.streamKbps
+                val stream = streamClient.resolveYouTubeAudio(
+                    persisted.navidromeConfig.pipedInstanceUrl,
+                    vid,
+                    capKbps,
+                    skipClients
                 )
+                if (stream != null) {
+                    return track.copy(
+                        uri = stream.url,
+                        streamUrl = stream.url,
+                        streamUserAgent = stream.userAgent,
+                        codec = stream.codec,
+                        bitrateKbps = stream.bitrateKbps,
+                        sampleRateHz = stream.sampleRateHz,
+                        bitDepth = stream.bitDepth
+                    )
+                }
             }
         }
         return track
@@ -345,25 +362,73 @@ class SonoraRepository(private val context: Context) {
     }
 
     suspend fun downloadTrackOffline(track: Track): Result<String> {
-        val resolved = resolvePlayableTrack(track, forDownload = true)
-        val res = downloadManager.downloadTrack(resolved)
-        res.onSuccess { path ->
-            val extraCache = if (persisted.cachedStreamTracks.none { it.id == resolved.id } &&
-                resolved.sourceType in setOf(TrackSourceType.AUDIUS_STREAM, TrackSourceType.PIPED_STREAM)
-            ) {
-                persisted.cachedStreamTracks + resolved
+        val isYouTube = track.sourceType == TrackSourceType.PIPED_STREAM || track.id.startsWith("yt_")
+        val triedClients = mutableSetOf<String>()
+        var lastResult: Result<String> = Result.failure(IllegalStateException("Download gagal"))
+        val maxAttempts = if (isYouTube) 3 else 1
+
+        for (attempt in 1..maxAttempts) {
+            val resolved: Track
+            var pickedClient = ""
+            if (isYouTube && track.localOfflinePath == null) {
+                val vid = extractYouTubeVideoId(track)
+                val stream = if (vid != null) {
+                    streamClient.resolveYouTubeAudio(
+                        persisted.navidromeConfig.pipedInstanceUrl,
+                        vid,
+                        QualitySettings.downloadKbps,
+                        triedClients
+                    )
+                } else null
+                if (stream != null) {
+                    pickedClient = stream.clientName
+                    resolved = track.copy(
+                        uri = stream.url,
+                        streamUrl = stream.url,
+                        streamUserAgent = stream.userAgent,
+                        codec = stream.codec,
+                        bitrateKbps = stream.bitrateKbps,
+                        sampleRateHz = stream.sampleRateHz,
+                        bitDepth = stream.bitDepth
+                    )
+                } else if (attempt == 1) {
+                    resolved = track
+                } else {
+                    break
+                }
             } else {
-                persisted.cachedStreamTracks
+                resolved = resolvePlayableTrack(track, forDownload = true)
             }
-            persisted = persisted.copy(
-                offlinePaths = persisted.offlinePaths + (resolved.id to path),
-                cachedStreamTracks = extraCache
-            )
-            saveStore()
-            rebuildTrackList()
-            rebuildPlaylists()
+
+            val res = downloadManager.downloadTrack(resolved)
+            lastResult = res
+            if (res.isSuccess) {
+                res.onSuccess { path ->
+                    val extraCache = if (persisted.cachedStreamTracks.none { it.id == resolved.id } &&
+                        resolved.sourceType in setOf(TrackSourceType.AUDIUS_STREAM, TrackSourceType.PIPED_STREAM)
+                    ) {
+                        persisted.cachedStreamTracks + resolved
+                    } else {
+                        persisted.cachedStreamTracks
+                    }
+                    persisted = persisted.copy(
+                        offlinePaths = persisted.offlinePaths + (resolved.id to path),
+                        cachedStreamTracks = extraCache
+                    )
+                    saveStore()
+                    rebuildTrackList()
+                    rebuildPlaylists()
+                }
+                return res
+            }
+
+            val err = res.exceptionOrNull()
+            val is403 = (err is HttpStatusException && err.code == 403) ||
+                err?.message?.contains("403") == true
+            if (!isYouTube || !is403) break
+            if (pickedClient.isNotBlank()) triedClients.add(pickedClient)
         }
-        return res
+        return lastResult
     }
 
     fun removeOfflineTrack(track: Track) {

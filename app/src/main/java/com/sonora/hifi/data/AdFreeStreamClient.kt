@@ -80,8 +80,13 @@ class AdFreeStreamClient {
     suspend fun relatedTracks(videoId: String, limit: Int = 25): List<Track> =
         ytClient.related(videoId, limit)
 
-    suspend fun resolveYouTubeAudio(pipedBaseUrl: String, videoId: String, maxKbps: Int = 0): YtAudioStream? =
-        ytClient.resolveAudio(videoId, pipedBaseUrl, maxKbps)
+    suspend fun resolveYouTubeAudio(
+        pipedBaseUrl: String,
+        videoId: String,
+        maxKbps: Int = 0,
+        skipClients: Set<String> = emptySet()
+    ): YtAudioStream? =
+        ytClient.resolveAudio(videoId, pipedBaseUrl, maxKbps, skipClients)
 
     suspend fun resolvePipedStreamUri(pipedBaseUrl: String, videoId: String): String? =
         ytClient.resolveAudio(videoId, pipedBaseUrl)?.url

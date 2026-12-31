@@ -104,27 +104,72 @@ fun demoCoverDrawableRes(trackIdOrTitle: String): Int? {
 
 /** Shared downsampled cover cache — keeps RAM low on 4 GB devices. */
 internal object CoverMemory {
-    // 4 GB phone (Samsung A07 dkk) heap-nya kecil: cap 12 MB, bukan 24 MB.
-    private val maxKb = (Runtime.getRuntime().maxMemory() / 1024 / 16).toInt().coerceIn(6 * 1024, 12 * 1024)
+    // 4 GB phones (Samsung A07, Redmi, dll.) often report isLowRamDevice=false with small heaps:
+    // cap cache strictly at 6 MB on <=256 MB heaps / 4 GB devices, 10 MB otherwise.
+    private val maxKb = if (Runtime.getRuntime().maxMemory() <= 256L * 1024L * 1024L) {
+        6 * 1024
+    } else {
+        (Runtime.getRuntime().maxMemory() / 1024 / 24).toInt().coerceIn(6 * 1024, 10 * 1024)
+    }
     private val cache = object : LruCache<String, ImageBitmap>(maxKb) {
-        override fun sizeOf(key: String, value: ImageBitmap): Int =
-            (value.width * value.height * 4 / 1024).coerceAtLeast(1)
+        override fun sizeOf(key: String, value: ImageBitmap): Int {
+            val bpp = if (value.config == androidx.compose.ui.graphics.ImageBitmapConfig.Rgb565) 2 else 4
+            return (value.width * value.height * bpp / 1024).coerceAtLeast(1)
+        }
     }
 
     fun get(key: String): ImageBitmap? = cache.get(key)
-    fun put(key: String, bmp: ImageBitmap) { cache.put(key, bmp) }
+    fun put(key: String, bmp: ImageBitmap) { runCatching { cache.put(key, bmp) } }
 
     /** Dipanggil saat sistem minta memori (app pindah ke background / RAM sempit). */
     fun clear() { runCatching { cache.evictAll() } }
 
     fun decodeDownsampled(bytes: ByteArray, targetPx: Int): Bitmap? {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-        val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
-        var sample = 1
-        while (maxDim / sample > (targetPx * 2).coerceAtLeast(128)) sample *= 2
-        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+        return try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+            val safeTarget = targetPx.coerceIn(96, 512)
+            var sample = 1
+            while (maxDim / (sample * 2) >= safeTarget) sample *= 2
+            val opts = BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.RGB_565
+            }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+        } catch (_: OutOfMemoryError) {
+            clear()
+            null
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    fun decodeLocalUri(context: android.content.Context, uri: Uri, targetPx: Int): Bitmap? {
+        return try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, bounds)
+            }
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+            val safeTarget = targetPx.coerceIn(96, 512)
+            var sample = 1
+            while (maxDim / (sample * 2) >= safeTarget) sample *= 2
+            val opts = BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.RGB_565
+            }
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, opts)
+            }
+        } catch (_: OutOfMemoryError) {
+            clear()
+            null
+        } catch (_: Throwable) {
+            null
+        }
     }
 }
 
@@ -140,7 +185,7 @@ fun RemoteOrProceduralCover(
     trackId: String? = null
 ) {
     val context = LocalContext.current
-    val targetPx = with(LocalDensity.current) { size.roundToPx() }.coerceAtLeast(96)
+    val targetPx = with(LocalDensity.current) { size.roundToPx() }.coerceIn(96, 512)
     val cacheKey = "${coverUri ?: ""}|$targetPx"
     var loadedBitmap by remember(cacheKey) { mutableStateOf<ImageBitmap?>(null) }
     val localRes = remember(trackId, title, coverUri) {
@@ -156,21 +201,25 @@ fun RemoteOrProceduralCover(
                 if (uriStr.startsWith("http")) {
                     val req = Request.Builder()
                         .url(uriStr)
-                        .header("User-Agent", "Sonora/1.1")
+                        .header("User-Agent", "Symphonia/1.0")
                         .build()
                     coverHttpClient.newCall(req).execute().use { resp ->
                         if (resp.isSuccessful) {
-                            val bytes = resp.body?.bytes() ?: return@use null
+                            val body = resp.body ?: return@use null
+                            if (body.contentLength() > 4_000_000L) return@use null
+                            val bytes = body.bytes()
+                            if (bytes.size > 4_000_000) return@use null
                             CoverMemory.decodeDownsampled(bytes, targetPx)?.asImageBitmap()
                                 ?.also { CoverMemory.put(cacheKey, it) }
                         } else null
                     }
                 } else {
-                    val bmp = context.contentResolver.openInputStream(Uri.parse(uriStr))?.use { stream ->
-                        BitmapFactory.decodeStream(stream)
-                    }
-                    bmp?.asImageBitmap()?.also { CoverMemory.put(cacheKey, it) }
+                    CoverMemory.decodeLocalUri(context, Uri.parse(uriStr), targetPx)?.asImageBitmap()
+                        ?.also { CoverMemory.put(cacheKey, it) }
                 }
+            } catch (_: OutOfMemoryError) {
+                CoverMemory.clear()
+                null
             } catch (_: Throwable) {
                 null
             }

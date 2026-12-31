@@ -16,6 +16,7 @@ import com.sonora.hifi.SonoraApplication
 import com.sonora.hifi.audio.AppleAndCarDetector
 import com.sonora.hifi.audio.AudioSessionBridge
 import com.sonora.hifi.audio.LiveDecoderFormat
+import com.sonora.hifi.audio.PlaybackBridge
 import com.sonora.hifi.audio.SonoraPlaybackService
 import com.sonora.hifi.data.YouTubeMusicClient
 import com.sonora.hifi.model.AudioDeviceStatus
@@ -234,6 +235,15 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
             }
             _currentTrack.value?.let { refreshLyrics(it) }
         }
+        PlaybackBridge.onNextRequested = { skipNext() }
+        PlaybackBridge.onPrevRequested = { skipPrev() }
+        viewModelScope.launch {
+            PlaybackBridge.repeatMode.collect { mode ->
+                if (_repeatMode.value != mode) {
+                    _repeatMode.value = mode
+                }
+            }
+        }
         connectMediaController()
         startProgressAndSpectrumLoop()
         observeAutoEqSwitch()
@@ -319,7 +329,7 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
             try {
                 val mc = future.get()
                 controller = mc
-                mc.repeatMode = if (_repeatMode.value == Player.REPEAT_MODE_ONE) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+                mc.repeatMode = PlaybackBridge.repeatMode.value
                 mc.shuffleModeEnabled = _shuffleEnabled.value
                 mc.addListener(object : Player.Listener {
                     override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -355,18 +365,22 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun startProgressAndSpectrumLoop() {
+        val idleBars = List(24) { 0.08f }
         viewModelScope.launch {
             var phase = 0f
+            var wasIdle = false
             while (true) {
                 controller?.let { mc ->
-                    if (mc.duration > 0) _durationMs.value = mc.duration
-                    _positionMs.value = mc.currentPosition.coerceAtLeast(0L)
-                    _isPlaying.value = mc.isPlaying
+                    val d = mc.duration
+                    if (d > 0 && d != _durationMs.value) _durationMs.value = d
+                    val pos = mc.currentPosition.coerceAtLeast(0L)
+                    if (pos != _positionMs.value) _positionMs.value = pos
+                    val playing = mc.isPlaying
+                    if (playing != _isPlaying.value) _isPlaying.value = playing
                 }
                 if (_isPlaying.value) {
+                    wasIdle = false
                     // Reset hitungan gagal hanya kalau lagu beneran jalan > 10 detik.
-                    // Kalau langsung di-reset begitu isPlaying=true, playlist yang semua lagunya
-                    // gagal (403) bisa auto-skip berputar terus tanpa pernah kena batas 6.
                     if (_positionMs.value > 10_000L) consecutiveErrors = 0
                     phase += 0.28f
                     val gains = eqState.value.bandGainsDb
@@ -378,10 +392,14 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
                         (wave * eqBoost).coerceIn(0.08f, 0.98f)
                     }
                     _spectrumBars.value = bars
+                    delay(120L)
                 } else {
-                    _spectrumBars.value = List(24) { 0.08f }
+                    if (!wasIdle) {
+                        wasIdle = true
+                        _spectrumBars.value = idleBars
+                    }
+                    delay(500L)
                 }
-                delay(80L)
             }
         }
     }
@@ -578,13 +596,9 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun cycleRepeat() {
-        val next = when (_repeatMode.value) {
-            Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
-            Player.REPEAT_MODE_ONE -> Player.REPEAT_MODE_OFF
-            else -> Player.REPEAT_MODE_ALL
-        }
+        val next = PlaybackBridge.cycleRepeat()
         _repeatMode.value = next
-        controller?.repeatMode = if (next == Player.REPEAT_MODE_ONE) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+        controller?.repeatMode = next
         val msg = when (next) {
             Player.REPEAT_MODE_ONE -> "Ulangi satu lagu"
             Player.REPEAT_MODE_ALL -> "Ulangi antrean"
@@ -749,6 +763,8 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     override fun onCleared() {
+        PlaybackBridge.onNextRequested = null
+        PlaybackBridge.onPrevRequested = null
         detector.release()
         controllerFuture?.let { MediaController.releaseFuture(it) }
         super.onCleared()

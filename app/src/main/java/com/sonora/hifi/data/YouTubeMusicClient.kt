@@ -20,7 +20,8 @@ data class YtAudioStream(
     val mimeType: String,
     val sampleRateHz: Int = 48000,
     val bitDepth: Int = 16,
-    val userAgent: String = "SonoraHiFi/1.0 (Android)"
+    val userAgent: String = "SonoraHiFi/1.0 (Android)",
+    val clientName: String = ""
 )
 
 /**
@@ -563,19 +564,28 @@ class YouTubeMusicClient {
     }
 
     /** Resolve the best playable audio-only stream (verified HTTP 200/206) for a YouTube video id. */
-    suspend fun resolveAudio(videoId: String, customBase: String = "", maxKbps: Int = 0): YtAudioStream? = withContext(Dispatchers.IO) {
+    suspend fun resolveAudio(
+        videoId: String,
+        customBase: String = "",
+        maxKbps: Int = 0,
+        skipClients: Set<String> = emptySet()
+    ): YtAudioStream? = withContext(Dispatchers.IO) {
         if (videoId.isBlank()) return@withContext null
 
-        // 1) Sonora InnerTube multi-client (VISIONOS first, then ANDROID_VR / IOS) with live HTTP 200 check
+        // 1) Sonora InnerTube multi-client (VISIONOS first, then IOS/IPADOS/ANDROID_VR) with live HTTP 200/206 check
         val diag = mutableListOf<String>()
-        SonoraTubeClient.resolveAudio(videoId, ::verifyStreamPlayable, diag, maxKbps)?.let {
+        SonoraTubeClient.resolveAudio(videoId, ::verifyStreamPlayable, diag, maxKbps, skipClients)?.let {
             lastDiagnostics = diag.joinToString(" | ")
             return@withContext it
         }
         lastDiagnostics = diag.joinToString(" | ")
 
-        // 2) NewPipeExtractor with live HTTP 200 check
-        NewPipeYouTube.resolveAudio(videoId, ::verifyStreamPlayable)?.let { return@withContext it }
+        // 2) NewPipeExtractor with live HTTP 200/206 check
+        if ("NEWPIPE" !in skipClients) {
+            NewPipeYouTube.resolveAudio(videoId, ::verifyStreamPlayable)?.let {
+                return@withContext it.copy(clientName = "NEWPIPE")
+            }
+        }
 
         // 3) Custom or public Piped instances
         for (base in pipedCandidates(customBase)) {
@@ -583,7 +593,7 @@ class YouTubeMusicClient {
             val cand = parsePipedStreams(body) ?: continue
             if (verifyStreamPlayable(cand.url, cand.userAgent)) {
                 lastGoodPiped = base
-                return@withContext cand
+                return@withContext cand.copy(clientName = "PIPED")
             }
         }
 
@@ -593,14 +603,14 @@ class YouTubeMusicClient {
             val cand = parseInvidiousStreams(body) ?: continue
             if (verifyStreamPlayable(cand.url, cand.userAgent)) {
                 lastGoodInvidious = base
-                return@withContext cand
+                return@withContext cand.copy(clientName = "INVIDIOUS")
             }
         }
 
         // 5) Direct InnerTube fallback
         val direct = innerTubePlayer(videoId)
         if (direct != null && verifyStreamPlayable(direct.url, direct.userAgent)) {
-            return@withContext direct
+            return@withContext direct.copy(clientName = "INNERTUBE_DIRECT")
         }
         null
     }

@@ -29,6 +29,7 @@ class AudioEngineDsp {
         45f, 90f, 180f, 360f, 720f, 1400f, 2800f, 5600f, 11200f, 20000f
     )
 
+    @Synchronized
     fun attachToSession(audioSessionId: Int, eqState: EqState) {
         if (audioSessionId == 0) return
         lastEqState = eqState
@@ -40,7 +41,8 @@ class AudioEngineDsp {
         applyEqState(eqState)
     }
 
-    private fun initVirtualizer(sessionId: Int) {
+    private fun ensureVirtualizer(sessionId: Int) {
+        if (virtualizer != null || sessionId == 0) return
         try {
             val v = Virtualizer(0, sessionId)
             v.enabled = lastEqState.enabled && lastEqState.presetName == "Wide Stage"
@@ -51,7 +53,9 @@ class AudioEngineDsp {
     }
 
     private fun initEffects(sessionId: Int) {
-        initVirtualizer(sessionId)
+        if (lastEqState.enabled && lastEqState.presetName == "Wide Stage") {
+            ensureVirtualizer(sessionId)
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             try {
                 val config = DynamicsProcessing.Config.Builder(
@@ -96,6 +100,7 @@ class AudioEngineDsp {
         }
     }
 
+    @Synchronized
     fun applyEqState(eqState: EqState) {
         lastEqState = eqState
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -109,10 +114,12 @@ class AudioEngineDsp {
                         eq.setBand(i, DynamicsProcessing.EqBand(true, cutoffFrequenciesHz[i], gain))
                     }
                     dp.setPreEqAllChannelsTo(eq)
+                    val wantVirt = eqState.enabled && eqState.presetName == "Wide Stage"
+                    if (wantVirt) {
+                        ensureVirtualizer(currentSessionId)
+                    }
                     virtualizer?.let { v ->
-                        try {
-                            v.enabled = eqState.enabled && eqState.presetName == "Wide Stage"
-                        } catch (_: Throwable) {}
+                        try { v.enabled = wantVirt } catch (_: Throwable) {}
                     }
                     return
                 } catch (e: Throwable) {
@@ -149,6 +156,7 @@ class AudioEngineDsp {
         }
     }
 
+    @Synchronized
     fun release() {
         try { virtualizer?.release() } catch (_: Throwable) {}
         virtualizer = null
