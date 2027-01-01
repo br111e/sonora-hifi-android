@@ -887,54 +887,98 @@ object ShareCardGenerator {
         return bmp
     }
 
-    private fun drawBrandHeader(c: Canvas, w: Float, pad: Float, y: Float, pillText: String, logo: Bitmap?) {
-        val badgeSize = 48f
+    private fun drawFourPointStar(c: Canvas, cx: Float, cy: Float, rOut: Float, rIn: Float, color: Int) {
+        val path = Path()
+        for (i in 0 until 8) {
+            val ang = i * Math.PI / 4.0 - Math.PI / 2.0
+            val r = if (i % 2 == 0) rOut else rIn
+            val px = (cx + kotlin.math.cos(ang) * r).toFloat()
+            val py = (cy + kotlin.math.sin(ang) * r).toFloat()
+            if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
+        }
+        path.close()
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
+        c.drawPath(path, p)
+    }
+
+    private fun drawDiamond(c: Canvas, cx: Float, cy: Float, r: Float, color: Int) {
+        val path = Path().apply {
+            moveTo(cx, cy - r)
+            lineTo(cx + r, cy)
+            lineTo(cx, cy + r)
+            lineTo(cx - r, cy)
+            close()
+        }
+        c.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color })
+    }
+
+    private fun buildArchPath(rect: RectF, bottomRadius: Float): Path {
+        val archRadius = rect.width() / 2f
+        val r = bottomRadius.coerceAtMost(rect.width() / 2f)
+        return Path().apply {
+            moveTo(rect.left, rect.bottom - r)
+            lineTo(rect.left, rect.top + archRadius)
+            arcTo(
+                RectF(rect.left, rect.top, rect.right, rect.top + rect.width()),
+                180f,
+                180f,
+                false
+            )
+            lineTo(rect.right, rect.bottom - r)
+            arcTo(
+                RectF(rect.right - r * 2f, rect.bottom - r * 2f, rect.right, rect.bottom),
+                0f,
+                90f,
+                false
+            )
+            lineTo(rect.left + r, rect.bottom)
+            arcTo(
+                RectF(rect.left, rect.bottom - r * 2f, rect.left + r * 2f, rect.bottom),
+                90f,
+                90f,
+                false
+            )
+            close()
+        }
+    }
+
+    private fun drawCenteredLogoFooter(c: Canvas, w: Float, y: Float, logoSize: Float, logo: Bitmap?) {
+        val text = "Diputar di Symphonia"
+        val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = TAUPE
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.NORMAL)
+            textSize = 19f
+        }
+        val tw = tp.measureText(text)
+        val gap = 12f
+        val totalW = logoSize + gap + tw
+        val startX = (w - totalW) / 2f
+        val badgeRect = RectF(startX, y, startX + logoSize, y + logoSize)
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        val badgeRect = RectF(pad, y, pad + badgeSize, y + badgeSize)
         if (logo != null && !logo.isRecycled) {
-            val clipPath = Path().apply { addRoundRect(badgeRect, 14f, 14f, Path.Direction.CW) }
+            val clipPath = Path().apply { addRoundRect(badgeRect, logoSize * 0.28f, logoSize * 0.28f, Path.Direction.CW) }
             c.save()
             c.clipPath(clipPath)
             c.drawBitmap(logo, null, badgeRect, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
             c.restore()
             p.style = Paint.Style.STROKE
-            p.strokeWidth = 1.5f
-            p.color = LINE
-            c.drawRoundRect(badgeRect, 14f, 14f, p)
-            p.style = Paint.Style.FILL
+            p.strokeWidth = 1.6f
+            p.color = Color.parseColor("#DACFBF")
+            c.drawRoundRect(badgeRect, logoSize * 0.28f, logoSize * 0.28f, p)
         } else {
             p.color = VELVET
-            c.drawRoundRect(badgeRect, 14f, 14f, p)
+            c.drawRoundRect(badgeRect, logoSize * 0.28f, logoSize * 0.28f, p)
         }
-
-        p.color = INK
-        p.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        p.textSize = 27f
-        c.drawText("Symphonia", pad + badgeSize + 14f, y + 33f, p)
-
-        p.textSize = 18f
-        p.typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-        val tw = p.measureText(pillText)
-        val pillW = tw + 46f
-        val pillH = 38f
-        val pillLeft = w - pad - pillW
-        val pillTop = y + (badgeSize - pillH) / 2f
-        p.color = SAGE
-        c.drawRoundRect(RectF(pillLeft, pillTop, pillLeft + pillW, pillTop + pillH), 99f, 99f, p)
-        p.color = SAGE_DOT
-        c.drawCircle(pillLeft + 18f, pillTop + pillH / 2f, 5f, p)
-        p.color = SAGE_INK
-        c.drawText(pillText, pillLeft + 30f, pillTop + 25f, p)
+        c.drawText(text, startX + logoSize + gap, y + logoSize * 0.66f, tp)
     }
 
-    private fun drawCoverOrFallback(
+    private fun drawCoverInPath(
         c: Canvas,
         rect: RectF,
-        radius: Float,
+        clipPath: Path,
         cover: Bitmap?,
         title: String
     ) {
-        val clipPath = Path().apply { addRoundRect(rect, radius, radius, Path.Direction.CW) }
         c.save()
         c.clipPath(clipPath)
         if (cover != null && !cover.isRecycled) {
@@ -943,7 +987,12 @@ object ShareCardGenerator {
             val sh = cover.height * scale
             val left = rect.centerX() - sw / 2f
             val top = rect.centerY() - sh / 2f
-            c.drawBitmap(cover, null, RectF(left, top, left + sw, top + sh), Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
+            c.drawBitmap(
+                cover,
+                null,
+                RectF(left, top, left + sw, top + sh),
+                Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+            )
         } else {
             val grad = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 shader = LinearGradient(rect.left, rect.top, rect.right, rect.bottom, LAVENDER, PEACH, Shader.TileMode.CLAMP)
@@ -951,7 +1000,7 @@ object ShareCardGenerator {
             c.drawRect(rect, grad)
             val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = LAVENDER_INK
-                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
                 textSize = rect.width() * 0.28f
                 textAlign = Paint.Align.CENTER
             }
@@ -960,20 +1009,53 @@ object ShareCardGenerator {
         c.restore()
     }
 
-    private fun drawWaveform(c: Canvas, left: Float, right: Float, centerY: Float, seed: Int, activeFraction: Float = 0.42f) {
-        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
-        val bars = 38
-        val totalW = right - left
-        val step = totalW / bars
-        val bw = (step * 0.56f).coerceIn(5f, 10f)
-        p.strokeWidth = bw
-        for (i in 0 until bars) {
-            val n = abs((seed * 31 + i * 17 + (i * i * 7)) % 100) / 100f
-            val bh = 12f + n * 38f
-            val x = left + i * step + step * 0.5f
-            p.color = if (i.toFloat() / bars <= activeFraction) CLAY else DIM
-            c.drawLine(x, centerY - bh / 2f, x, centerY + bh / 2f, p)
+    private fun drawCenteredSerifTitle(
+        c: Canvas,
+        text: String,
+        cx: Float,
+        y: Float,
+        maxWidth: Int,
+        initialSize: Float,
+        color: Int,
+        maxLines: Int = 2
+    ): Float {
+        var textSize = initialSize
+        while (textSize > 28f) {
+            val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                this.color = color
+                this.textSize = textSize
+                this.typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+            }
+            val layout = StaticLayout.Builder.obtain(text, 0, text.length, tp, maxWidth.coerceAtLeast(60))
+                .setAlignment(Layout.Alignment.ALIGN_CENTER)
+                .setLineSpacing(0f, 1.12f)
+                .setMaxLines(maxLines)
+                .setEllipsize(android.text.TextUtils.TruncateAt.END)
+                .build()
+            if (layout.lineCount <= 1 || textSize <= 38f) {
+                c.save()
+                c.translate(cx - maxWidth / 2f, y)
+                layout.draw(c)
+                c.restore()
+                return y + layout.height
+            }
+            textSize -= 4f
         }
+        val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = color
+            this.textSize = 28f
+            this.typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+        }
+        val layout = StaticLayout.Builder.obtain(text, 0, text.length, tp, maxWidth.coerceAtLeast(60))
+            .setAlignment(Layout.Alignment.ALIGN_CENTER)
+            .setMaxLines(maxLines)
+            .setEllipsize(android.text.TextUtils.TruncateAt.END)
+            .build()
+        c.save()
+        c.translate(cx - maxWidth / 2f, y)
+        layout.draw(c)
+        c.restore()
+        return y + layout.height
     }
 
     private fun drawWrappedText(
@@ -1006,6 +1088,12 @@ object ShareCardGenerator {
         return y + layout.height
     }
 
+    /**
+     * Approved Design 03: Botanical Arch (9:16 Story / WA Status)
+     * - Clean editorial arch double border (Velvet + Terracotta Clay) with crown star & corner trim
+     * - No AUDIO pill, no lyric box, no artist/album line, no waveform, no timestamp
+     * - Positioned safely inside Instagram Story UI safe zone
+     */
     private fun drawStoryCard(
         c: Canvas,
         w: Int,
@@ -1016,68 +1104,95 @@ object ShareCardGenerator {
         lyricLines: List<String>,
         timeRangeLabel: String
     ) {
+        val wf = w.toFloat()
+        val hf = h.toFloat()
         val bg = Paint().apply {
-            shader = LinearGradient(0f, 0f, w.toFloat(), h.toFloat(), intArrayOf(LAVENDER, LINEN, Color.parseColor("#F5ECE4")), null, Shader.TileMode.CLAMP)
+            shader = LinearGradient(
+                0f, 0f, 0f, hf,
+                intArrayOf(Color.parseColor("#F1DFE4"), Color.parseColor("#F7F1EC"), Color.parseColor("#E8E2F0")),
+                floatArrayOf(0f, 0.45f, 1f),
+                Shader.TileMode.CLAMP
+            )
         }
-        c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), bg)
+        c.drawRect(0f, 0f, wf, hf, bg)
 
-        val dec = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(115, 255, 255, 255) }
-        c.drawCircle(w - 40f, 200f, 220f, dec)
-        c.drawCircle(80f, h - 180f, 200f, dec)
+        // Outer & inner arched double border inside IG Story safe zone
+        val outerRect = RectF(56f, 152f, wf - 56f, hf - 196f)
+        val innerRect = RectF(72f, 168f, wf - 72f, hf - 212f)
+        val outerPath = buildArchPath(outerRect, 28f)
+        val innerPath = buildArchPath(innerRect, 22f)
 
-        val pad = 48f
-        drawBrandHeader(c, w.toFloat(), pad, 56f, "AUDIO · 30s", logo)
-
-        val frameSize = w - pad * 2f
-        val frameTop = 148f
-        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = CREAM }
-        c.drawRoundRect(RectF(pad, frameTop, pad + frameSize, frameTop + frameSize), 38f, 38f, p)
-        val innerPad = 20f
-        drawCoverOrFallback(
-            c,
-            RectF(pad + innerPad, frameTop + innerPad, pad + frameSize - innerPad, frameTop + frameSize - innerPad),
-            26f,
-            cover,
-            track.title
-        )
-
-        var cursorY = frameTop + frameSize + 36f
-        val quote = lyricLines.take(2).joinToString(" ").ifBlank {
-            "${track.album.takeIf { it.isNotBlank() && !it.contains("youtube", true) } ?: "Koleksi Symphonia"} · ${track.bitDepth}-bit / ${track.sampleRateHz / 1000} kHz"
+        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 2.4f
+            color = VELVET
         }
-        val quoteRect = RectF(pad, cursorY, w - pad, cursorY + 132f)
-        p.color = Color.argb(238, 253, 251, 247)
-        c.drawRoundRect(quoteRect, 28f, 28f, p)
-        drawWrappedText(
+        c.drawPath(outerPath, borderPaint)
+
+        borderPaint.strokeWidth = 2f
+        borderPaint.color = CLAY
+        c.drawPath(innerPath, borderPaint)
+
+        // Crown 4-point star breaking the top of the outer arch
+        c.drawCircle(wf / 2f, outerRect.top, 17f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#F1DFE4") })
+        drawFourPointStar(c, wf / 2f, outerRect.top, 12f, 3.6f, CLAY)
+
+        // Arched cream cover mat with soft shadow
+        val aw = 420f
+        val ah = 492f
+        val ax0 = (wf - aw) / 2f
+        val ay0 = 248f
+        val matRect = RectF(ax0 - 12f, ay0 - 12f, ax0 + aw + 12f, ay0 + ah + 12f)
+        val matPath = buildArchPath(matRect, 30f)
+
+        val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = CREAM
+            setShadowLayer(24f, 0f, 10f, Color.argb(46, 44, 38, 51))
+        }
+        c.drawPath(matPath, shadowPaint)
+        shadowPaint.clearShadowLayer()
+
+        val covRect = RectF(ax0, ay0, ax0 + aw, ay0 + ah)
+        val covPath = buildArchPath(covRect, 22f)
+        drawCoverInPath(c, covRect, covPath, cover, track.title)
+
+        // Fine clay corner dots & hairlines at bottom corners of inner frame
+        val trimY = innerRect.bottom - 22f
+        val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = CLAY }
+        val trimLine = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#CE9286")
+            strokeWidth = 2f
+            strokeCap = Paint.Cap.ROUND
+        }
+        c.drawCircle(innerRect.left + 22f, trimY, 4f, dotPaint)
+        c.drawLine(innerRect.left + 32f, trimY, innerRect.left + 58f, trimY, trimLine)
+        c.drawCircle(innerRect.right - 22f, trimY, 4f, dotPaint)
+        c.drawLine(innerRect.right - 32f, trimY, innerRect.right - 58f, trimY, trimLine)
+
+        // Centered bold serif song title
+        val titleBottom = drawCenteredSerifTitle(
             c,
-            if (lyricLines.isNotEmpty()) "“$quote”" else quote,
-            pad + 28f,
-            cursorY + 26f,
-            (w - pad * 2f - 56f).toInt(),
-            26f,
+            track.title,
+            wf / 2f,
+            790f,
+            (innerRect.width() - 56f).toInt(),
+            48f,
             INK,
-            bold = lyricLines.isNotEmpty(),
             maxLines = 2
         )
-        cursorY = quoteRect.bottom + 42f
 
-        cursorY = drawWrappedText(c, track.title, pad, cursorY, (w - pad * 2f).toInt(), 42f, INK, bold = true, maxLines = 1)
-        val albumClean = track.album.takeIf { it.isNotBlank() && !it.contains("youtube", true) }
-        val meta = listOfNotNull(track.artist, albumClean).joinToString(" · ")
-        cursorY = drawWrappedText(c, meta, pad, cursorY + 6f, (w - pad * 2f).toInt(), 24f, TAUPE, bold = false, maxLines = 1)
+        // Ornamental diamond hairline divider
+        val divY = (titleBottom + 28f).coerceAtMost(902f)
+        c.drawLine(204f, divY, wf / 2f - 22f, divY, trimLine)
+        drawDiamond(c, wf / 2f, divY, 6f, CLAY)
+        c.drawLine(wf / 2f + 22f, divY, wf - 204f, divY, trimLine)
 
-        drawWaveform(c, pad, w - pad, cursorY + 54f, track.title.hashCode(), 0.45f)
-
-        val fp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = TAUPE
-            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.NORMAL)
-            textSize = 20f
-        }
-        c.drawText(timeRangeLabel, pad, h - 58f, fp)
-        val brandFoot = "Diputar di Symphonia"
-        c.drawText(brandFoot, w - pad - fp.measureText(brandFoot), h - 58f, fp)
+        // Centered new Linen S logo + "Diputar di Symphonia"
+        val footY = (divY + 34f).coerceAtMost(innerRect.bottom - 102f)
+        drawCenteredLogoFooter(c, wf, footY, 42f, logo)
     }
 
+    /** Clean matching Botanical double-border card for 1:1 Chat WA / Telegram. */
     private fun drawSquareCard(
         c: Canvas,
         w: Int,
@@ -1087,66 +1202,69 @@ object ShareCardGenerator {
         logo: Bitmap?,
         timeRangeLabel: String
     ) {
+        val wf = w.toFloat()
+        val hf = h.toFloat()
         val bg = Paint().apply {
-            shader = LinearGradient(0f, 0f, w.toFloat(), h.toFloat(), intArrayOf(Color.parseColor("#FAF6F0"), Color.parseColor("#F5EDE4"), Color.parseColor("#ECE8F2")), null, Shader.TileMode.CLAMP)
+            shader = LinearGradient(
+                0f, 0f, 0f, hf,
+                intArrayOf(Color.parseColor("#F1DFE4"), Color.parseColor("#F7F1EC"), Color.parseColor("#E8E2F0")),
+                null,
+                Shader.TileMode.CLAMP
+            )
         }
-        c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), bg)
+        c.drawRect(0f, 0f, wf, hf, bg)
 
-        val dec = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(115, 243, 226, 214) }
-        c.drawCircle(w - 50f, 70f, 180f, dec)
-
-        val pad = 48f
-        drawBrandHeader(c, w.toFloat(), pad, 44f, "MP4 · 20s", logo)
-
-        val covSize = 270f
-        val covTop = 160f
-        drawCoverOrFallback(c, RectF(pad, covTop, pad + covSize, covTop + covSize), 30f, cover, track.title)
-
-        val rightX = pad + covSize + 36f
-        val rightW = (w - pad - rightX).toInt()
-        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = PEACH }
-        val pill = RectF(rightX, covTop + 18f, rightX + 168f, covTop + 56f)
-        c.drawRoundRect(pill, 99f, 99f, p)
-        p.color = PEACH_INK
-        p.typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-        p.textSize = 18f
-        c.drawText("NOW PLAYING", rightX + 20f, covTop + 43f, p)
-
-        var ty = drawWrappedText(c, track.title, rightX, covTop + 82f, rightW, 38f, INK, bold = true, maxLines = 2)
-        ty = drawWrappedText(c, track.artist, rightX, ty + 10f, rightW, 24f, TAUPE, bold = false, maxLines = 1)
-        val spec = "${track.bitDepth}-BIT · ${track.sampleRateHz / 1000} kHz · ${track.codec}"
-        drawWrappedText(c, spec, rightX, ty + 14f, rightW, 18f, CLAY, bold = true, maxLines = 1)
-
-        val barTop = h - 196f
-        val barRect = RectF(pad, barTop, w - pad, h - 48f)
-        p.color = CREAM
-        c.drawRoundRect(barRect, 30f, 30f, p)
-        p.style = Paint.Style.STROKE
-        p.strokeWidth = 2f
-        p.color = LINE
-        c.drawRoundRect(barRect, 30f, 30f, p)
-        p.style = Paint.Style.FILL
-
-        val btnCx = barRect.left + 58f
-        val btnCy = barRect.top + 56f
-        p.color = VELVET
-        c.drawCircle(btnCx, btnCy, 28f, p)
-        p.color = CREAM
-        c.drawRect(btnCx - 8f, btnCy - 10f, btnCx - 3f, btnCy + 10f, p)
-        c.drawRect(btnCx + 3f, btnCy - 10f, btnCx + 8f, btnCy + 10f, p)
-
-        drawWaveform(c, barRect.left + 108f, barRect.right - 34f, btnCy, track.title.hashCode(), 0.36f)
-
-        val fp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = TAUPE
-            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.NORMAL)
-            textSize = 18f
+        val outer = RectF(32f, 32f, wf - 32f, hf - 32f)
+        val inner = RectF(46f, 46f, wf - 46f, hf - 46f)
+        val bp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 2.2f
+            color = VELVET
         }
-        c.drawText(timeRangeLabel, barRect.left + 32f, barRect.bottom - 26f, fp)
-        val foot = "symphonia player"
-        c.drawText(foot, barRect.right - 32f - fp.measureText(foot), barRect.bottom - 26f, fp)
+        c.drawRoundRect(outer, 30f, 30f, bp)
+        bp.strokeWidth = 1.8f
+        bp.color = CLAY
+        c.drawRoundRect(inner, 22f, 22f, bp)
+
+        // Tiny corner stars
+        val corners = listOf(
+            outer.left to outer.top,
+            outer.right to outer.top,
+            outer.left to outer.bottom,
+            outer.right to outer.bottom
+        )
+        val maskFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#F4ECE8") }
+        for ((cx, cy) in corners) {
+            c.drawCircle(cx, cy, 10f, maskFill)
+            drawFourPointStar(c, cx, cy, 8f, 2.5f, CLAY)
+        }
+
+        // Cream mat + rounded square cover centered
+        val covSz = 368f
+        val matPad = 14f
+        val matRect = RectF((wf - covSz) / 2f - matPad, 82f, (wf + covSz) / 2f + matPad, 82f + covSz + matPad * 2f)
+        val shadow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = CREAM
+            setShadowLayer(20f, 0f, 10f, Color.argb(40, 44, 38, 51))
+        }
+        c.drawRoundRect(matRect, 26f, 26f, shadow)
+        shadow.clearShadowLayer()
+
+        val covRect = RectF((wf - covSz) / 2f, 82f + matPad, (wf + covSz) / 2f, 82f + matPad + covSz)
+        val covPath = Path().apply { addRoundRect(covRect, 18f, 18f, Path.Direction.CW) }
+        drawCoverInPath(c, covRect, covPath, cover, track.title)
+
+        val tb = drawCenteredSerifTitle(c, track.title, wf / 2f, matRect.bottom + 26f, (inner.width() - 60f).toInt(), 40f, INK, maxLines = 1)
+        val divY = tb + 18f
+        val lineP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#CE9286"); strokeWidth = 2f }
+        c.drawLine(210f, divY, wf / 2f - 18f, divY, lineP)
+        drawDiamond(c, wf / 2f, divY, 5f, CLAY)
+        c.drawLine(wf / 2f + 18f, divY, wf - 210f, divY, lineP)
+
+        drawCenteredLogoFooter(c, wf, (divY + 20f).coerceAtMost(inner.bottom - 52f), 34f, logo)
     }
 
+    /** Clean matching Botanical Arch card for 4:5 (with optional lyric quote when toggled ON). */
     private fun drawLyricCard(
         c: Canvas,
         w: Int,
@@ -1157,67 +1275,92 @@ object ShareCardGenerator {
         lyricLines: List<String>,
         timeRangeLabel: String
     ) {
+        val wf = w.toFloat()
+        val hf = h.toFloat()
         val bg = Paint().apply {
-            shader = LinearGradient(0f, 0f, w.toFloat(), h.toFloat(), intArrayOf(ROSE, Color.parseColor("#F5ECF1"), LAVENDER), null, Shader.TileMode.CLAMP)
-        }
-        c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), bg)
-
-        val dec = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(115, 255, 255, 255) }
-        c.drawCircle(w - 30f, h - 160f, 210f, dec)
-
-        val pad = 48f
-        drawBrandHeader(c, w.toFloat(), pad, 48f, "KLIP · 15s", logo)
-
-        val qp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = CLAY
-            typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
-            textSize = 96f
-        }
-        c.drawText("“", pad, 198f, qp)
-
-        val lines = lyricLines.ifEmpty {
-            listOf(
-                track.title,
-                track.artist,
-                "Diputar tanpa iklan di Symphonia."
+            shader = LinearGradient(
+                0f, 0f, 0f, hf,
+                intArrayOf(Color.parseColor("#F1DFE4"), Color.parseColor("#F7F1EC"), Color.parseColor("#E8E2F0")),
+                floatArrayOf(0f, 0.5f, 1f),
+                Shader.TileMode.CLAMP
             )
         }
-        var ly = 228f
-        lines.take(3).forEachIndexed { idx, line ->
-            val highlight = (lines.size == 1) || (idx == 1) || (lines.size == 2 && idx == 0)
-            ly = drawWrappedText(
-                c,
-                line,
-                pad,
-                ly,
-                (w - pad * 2f).toInt(),
-                if (highlight) 42f else 36f,
-                if (highlight) INK else Color.parseColor("#8A7B84"),
-                bold = highlight,
-                maxLines = 2,
-                lineMult = 1.18f
-            ) + 18f
+        c.drawRect(0f, 0f, wf, hf, bg)
+
+        val outerRect = RectF(42f, 44f, wf - 42f, hf - 44f)
+        val innerRect = RectF(56f, 58f, wf - 56f, hf - 58f)
+        val bp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 2.4f
+            color = VELVET
         }
+        c.drawPath(buildArchPath(outerRect, 26f), bp)
+        bp.strokeWidth = 1.9f
+        bp.color = CLAY
+        c.drawPath(buildArchPath(innerRect, 20f), bp)
 
-        drawWaveform(c, pad, w - pad, h - 224f, track.title.hashCode(), 0.52f)
+        c.drawCircle(wf / 2f, outerRect.top, 15f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#F1DFE4") })
+        drawFourPointStar(c, wf / 2f, outerRect.top, 11f, 3.3f, CLAY)
 
-        val cardTop = h - 172f
-        val cardRect = RectF(pad, cardTop, w - pad, h - 48f)
-        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(242, 253, 251, 247) }
-        c.drawRoundRect(cardRect, 28f, 28f, p)
+        if (lyricLines.isNotEmpty()) {
+            val qp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = CLAY
+                typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+                textSize = 84f
+                textAlign = Paint.Align.CENTER
+            }
+            c.drawText("“", wf / 2f, 232f, qp)
 
-        drawCoverOrFallback(c, RectF(cardRect.left + 20f, cardRect.top + 20f, cardRect.left + 104f, cardRect.top + 104f), 18f, cover, track.title)
-        drawWrappedText(c, track.title, cardRect.left + 124f, cardRect.top + 28f, (cardRect.width() - 280f).toInt(), 28f, INK, bold = true, maxLines = 1)
-        drawWrappedText(c, "${track.artist} · $timeRangeLabel", cardRect.left + 124f, cardRect.top + 66f, (cardRect.width() - 280f).toInt(), 19f, TAUPE, bold = false, maxLines = 1)
+            var ly = 264f
+            lyricLines.take(3).forEachIndexed { idx, line ->
+                val highlight = (lyricLines.size == 1) || (idx == 1) || (lyricLines.size == 2 && idx == 0)
+                ly = drawCenteredSerifTitle(
+                    c,
+                    line,
+                    wf / 2f,
+                    ly,
+                    (innerRect.width() - 88f).toInt(),
+                    if (highlight) 38f else 32f,
+                    if (highlight) INK else Color.parseColor("#8A7B84"),
+                    maxLines = 2
+                ) + 14f
+            }
 
-        val badgeW = 122f
-        val badgeRect = RectF(cardRect.right - badgeW - 22f, cardRect.centerY() - 20f, cardRect.right - 22f, cardRect.centerY() + 20f)
-        p.color = LAVENDER
-        c.drawRoundRect(badgeRect, 99f, 99f, p)
-        p.color = LAVENDER_INK
-        p.typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-        p.textSize = 15f
-        p.textAlign = Paint.Align.CENTER
-        c.drawText("AUDIO ON", badgeRect.centerX(), badgeRect.centerY() + 5f, p)
+            val lineP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#CE9286"); strokeWidth = 2f }
+            val divY = (ly + 24f).coerceAtMost(hf - 250f)
+            c.drawLine(210f, divY, wf / 2f - 18f, divY, lineP)
+            drawDiamond(c, wf / 2f, divY, 5f, CLAY)
+            c.drawLine(wf / 2f + 18f, divY, wf - 210f, divY, lineP)
+
+            val covSz = 64f
+            val covRect = RectF(wf / 2f - covSz / 2f, divY + 28f, wf / 2f + covSz / 2f, divY + 28f + covSz)
+            drawCoverInPath(c, covRect, Path().apply { addRoundRect(covRect, 14f, 14f, Path.Direction.CW) }, cover, track.title)
+            val tb = drawCenteredSerifTitle(c, track.title, wf / 2f, covRect.bottom + 16f, (innerRect.width() - 80f).toInt(), 30f, INK, maxLines = 1)
+            drawCenteredLogoFooter(c, wf, (tb + 22f).coerceAtMost(innerRect.bottom - 58f), 34f, logo)
+        } else {
+            // Pure Botanical Arch poster when lyric toggle is OFF
+            val aw = 370f
+            val ah = 434f
+            val ax0 = (wf - aw) / 2f
+            val ay0 = 136f
+            val matPath = buildArchPath(RectF(ax0 - 12f, ay0 - 12f, ax0 + aw + 12f, ay0 + ah + 12f), 26f)
+            val sh = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = CREAM
+                setShadowLayer(22f, 0f, 10f, Color.argb(44, 44, 38, 51))
+            }
+            c.drawPath(matPath, sh)
+            sh.clearShadowLayer()
+            val covRect = RectF(ax0, ay0, ax0 + aw, ay0 + ah)
+            drawCoverInPath(c, covRect, buildArchPath(covRect, 20f), cover, track.title)
+
+            val tb = drawCenteredSerifTitle(c, track.title, wf / 2f, covRect.bottom + 42f, (innerRect.width() - 68f).toInt(), 44f, INK, maxLines = 2)
+            val lineP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#CE9286"); strokeWidth = 2f }
+            val divY = (tb + 24f).coerceAtMost(innerRect.bottom - 110f)
+            c.drawLine(204f, divY, wf / 2f - 20f, divY, lineP)
+            drawDiamond(c, wf / 2f, divY, 6f, CLAY)
+            c.drawLine(wf / 2f + 20f, divY, wf - 204f, divY, lineP)
+            drawCenteredLogoFooter(c, wf, (divY + 26f).coerceAtMost(innerRect.bottom - 62f), 38f, logo)
+        }
     }
 }
+
