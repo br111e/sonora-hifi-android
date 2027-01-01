@@ -80,6 +80,14 @@ class AdFreeStreamClient {
     suspend fun relatedTracks(videoId: String, limit: Int = 25): List<Track> =
         ytClient.related(videoId, limit)
 
+    suspend fun fetchMoodAndGenres(limit: Int = 18): List<com.sonora.hifi.model.SearchCategory> =
+        ytClient.fetchMoodAndGenres(limit)
+
+    suspend fun browseCategory(
+        category: com.sonora.hifi.model.SearchCategory,
+        limit: Int = 35
+    ): List<Track> = ytClient.browseCategory(category, limit)
+
     suspend fun resolveYouTubeAudio(
         pipedBaseUrl: String,
         videoId: String,

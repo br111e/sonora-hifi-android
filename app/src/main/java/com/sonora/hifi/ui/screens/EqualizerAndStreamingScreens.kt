@@ -88,18 +88,18 @@ fun EqualizerScreen(
     val dolbyStatus = remember { DolbyAtmos.status(ctx) }
 
     val switchColors = SwitchDefaults.colors(
-        checkedThumbColor = SonoraColors.Obsidian,
-        checkedTrackColor = SonoraColors.Alabaster,
-        checkedBorderColor = SonoraColors.Alabaster,
-        uncheckedThumbColor = SonoraColors.StoneMuted,
-        uncheckedTrackColor = SonoraColors.SurfaceElevated,
-        uncheckedBorderColor = SonoraColors.Hairline
+        checkedThumbColor = SonoraColors.CardCream,
+        checkedTrackColor = SonoraColors.VelvetInk,
+        checkedBorderColor = SonoraColors.VelvetInk,
+        uncheckedThumbColor = SonoraColors.CardCream,
+        uncheckedTrackColor = SonoraColors.LineWarm,
+        uncheckedBorderColor = SonoraColors.LineWarm
     )
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(SonoraColors.Obsidian),
+            .background(SonoraColors.Linen),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
@@ -113,7 +113,7 @@ fun EqualizerScreen(
                     Text(
                         text = "Equalizer",
                         style = MaterialTheme.typography.headlineLarge,
-                        color = SonoraColors.Alabaster
+                        color = SonoraColors.DeepInk
                     )
                     Text(
                         text = "${deviceStatus.deviceName.uppercase()} · 10-BAND DSP",
@@ -131,15 +131,14 @@ fun EqualizerScreen(
             }
         }
 
-        // Dolby Atmos (efek sistem HP) card
+        // Dusty Sky Dolby Atmos (efek sistem HP) card
         item {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(SonoraColors.SurfaceDark)
-                    .border(1.dp, SonoraColors.HairlineSoft, RoundedCornerShape(16.dp))
-                    .padding(14.dp),
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(SonoraColors.SkyBg)
+                    .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Row(
@@ -147,54 +146,60 @@ fun EqualizerScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(
                             text = "Dolby Atmos (Sistem HP)",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = SonoraColors.Alabaster
+                            fontSize = 14.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = SonoraColors.SkyInk
                         )
-                        Text(
-                            text = dolbyStatus.label,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 10.sp,
-                            color = if (dolbyStatus.enabled) SonoraColors.HiResGold else SonoraColors.StoneMuted
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(if (dolbyStatus.enabled) SonoraColors.SageDot else SonoraColors.StoneMuted)
+                            )
+                            Text(
+                                text = dolbyStatus.label,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 10.sp,
+                                color = if (dolbyStatus.enabled) SonoraColors.SageInk else SonoraColors.SkyInk.copy(alpha = 0.78f)
+                            )
+                        }
                     }
-                    Box(
-                        modifier = Modifier
-                            .size(6.dp)
-                            .clip(CircleShape)
-                            .background(if (dolbyStatus.enabled) SonoraColors.HiResGold else SonoraColors.StoneDim)
-                    )
                 }
                 Text(
-                    text = "Dolby Atmos diatur oleh HP. ${androidx.compose.ui.res.stringResource(id = com.sonora.hifi.R.string.app_name)} sudah mendukung Dolby/Spatial sistem saat efek aktif — matikan EQ 10-band app ini bila Dolby aktif agar tidak dobel.",
+                    text = "Dolby Atmos diatur oleh HP. ${androidx.compose.ui.res.stringResource(id = com.sonora.hifi.R.string.app_name)} mendukung Dolby/Spatial sistem saat aktif — matikan EQ 10-band agar tidak dobel.",
                     fontSize = 11.5.sp,
-                    color = SonoraColors.StoneMuted,
+                    color = SonoraColors.SkyInk.copy(alpha = 0.8f),
                     lineHeight = 16.sp
                 )
                 Button(
                     onClick = { DolbyAtmos.openSoundSettings(ctx) },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = SonoraColors.Alabaster,
-                        contentColor = SonoraColors.Obsidian
+                        containerColor = SonoraColors.CardCream,
+                        contentColor = SonoraColors.SkyInk
                     ),
-                    shape = RoundedCornerShape(10.dp)
+                    shape = RoundedCornerShape(99.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
                 ) {
                     Text("Buka Pengaturan Suara HP", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                 }
             }
         }
 
-        // Mastering Console Frequency Response Curve
+        // Response Curve Card
         item {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(SonoraColors.SurfaceDark)
-                    .border(1.dp, SonoraColors.HairlineSoft, RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(SonoraColors.CardCream)
+                    .border(1.dp, SonoraColors.LineWarm, RoundedCornerShape(20.dp))
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -216,16 +221,16 @@ fun EqualizerScreen(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(5.dp)
+                                .size(6.dp)
                                 .clip(CircleShape)
-                                .background(if (eqState.enabled) SonoraColors.HiResGold else SonoraColors.StoneDim)
+                                .background(if (eqState.enabled) SonoraColors.SageDot else SonoraColors.StoneDim)
                         )
                         Text(
                             text = if (eqState.enabled) "ACTIVE" else "BYPASS",
                             fontFamily = FontFamily.Monospace,
                             fontSize = 9.5.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = if (eqState.enabled) SonoraColors.HiResGold else SonoraColors.StoneDim
+                            color = if (eqState.enabled) SonoraColors.SageInk else SonoraColors.StoneDim
                         )
                     }
                 }
@@ -234,26 +239,25 @@ fun EqualizerScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(92.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0xFF0A0A0D))
-                        .border(1.dp, SonoraColors.HairlineSoft, RoundedCornerShape(10.dp))
-                        .padding(horizontal = 10.dp, vertical = 12.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(SonoraColors.TrackBox)
+                        .padding(horizontal = 12.dp, vertical = 12.dp)
                 ) {
                     val midY = size.height * 0.5f
                     drawLine(
-                        color = Color.White.copy(alpha = 0.05f),
+                        color = SonoraColors.LineWarm.copy(alpha = 0.8f),
                         start = Offset(0f, size.height * 0.2f),
                         end = Offset(size.width, size.height * 0.2f),
                         strokeWidth = 1f
                     )
                     drawLine(
-                        color = Color.White.copy(alpha = 0.14f),
+                        color = Color(0xFFDCD2C2),
                         start = Offset(0f, midY),
                         end = Offset(size.width, midY),
-                        strokeWidth = 1f
+                        strokeWidth = 1.2.dp.toPx()
                     )
                     drawLine(
-                        color = Color.White.copy(alpha = 0.05f),
+                        color = SonoraColors.LineWarm.copy(alpha = 0.8f),
                         start = Offset(0f, size.height * 0.8f),
                         end = Offset(size.width, size.height * 0.8f),
                         strokeWidth = 1f
@@ -287,21 +291,21 @@ fun EqualizerScreen(
                                 path = fillPath,
                                 brush = Brush.verticalGradient(
                                     colors = listOf(
-                                        Color.White.copy(alpha = 0.14f),
-                                        Color.Transparent
+                                        SonoraColors.Clay.copy(alpha = 0.22f),
+                                        SonoraColors.PeachBg.copy(alpha = 0.05f)
                                     )
                                 )
                             )
                         }
                         drawPath(
                             path = linePath,
-                            color = if (eqState.enabled) SonoraColors.Alabaster else SonoraColors.StoneDim,
-                            style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
+                            color = if (eqState.enabled) SonoraColors.Clay else SonoraColors.StoneDim,
+                            style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)
                         )
                         pts.forEach { p ->
                             drawCircle(
-                                color = if (eqState.enabled) SonoraColors.Alabaster else SonoraColors.StoneDim,
-                                radius = 2.5.dp.toPx(),
+                                color = if (eqState.enabled) SonoraColors.VelvetInk else SonoraColors.StoneDim,
+                                radius = 3.dp.toPx(),
                                 center = p
                             )
                         }
@@ -310,7 +314,7 @@ fun EqualizerScreen(
             }
         }
 
-        // Monochrome Preset Strip
+        // Preset Pills
         item {
             Row(
                 modifier = Modifier
@@ -323,34 +327,34 @@ fun EqualizerScreen(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(99.dp))
-                            .background(if (selected) SonoraColors.Alabaster else SonoraColors.SurfaceDark)
+                            .background(if (selected) SonoraColors.VelvetInk else SonoraColors.CardCream)
                             .border(
                                 width = 1.dp,
-                                color = if (selected) SonoraColors.Alabaster else SonoraColors.HairlineSoft,
+                                color = if (selected) SonoraColors.VelvetInk else SonoraColors.LineWarm,
                                 shape = RoundedCornerShape(99.dp)
                             )
                             .clickable { onSelectPreset(preset) }
-                            .padding(horizontal = 13.dp, vertical = 7.dp)
+                            .padding(horizontal = 14.dp, vertical = 7.dp)
                     ) {
                         Text(
                             text = preset,
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = if (selected) SonoraColors.Obsidian else SonoraColors.StoneMuted
+                            color = if (selected) SonoraColors.CardCream else SonoraColors.StoneMuted
                         )
                     }
                 }
             }
         }
 
-        // 10-Band Precision Faders + Pre-Amp
+        // 10-Band Clay Faders + Pre-Amp
         item {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(SonoraColors.SurfaceDark)
-                    .border(1.dp, SonoraColors.HairlineSoft, RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(SonoraColors.CardCream)
+                    .border(1.dp, SonoraColors.LineWarm, RoundedCornerShape(20.dp))
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -386,7 +390,8 @@ fun EqualizerScreen(
                             text = "${if (eqState.preAmpDb > 0f) "+" else ""}${(eqState.preAmpDb * 10).roundToInt() / 10f} dB",
                             fontFamily = FontFamily.Monospace,
                             fontSize = 10.5.sp,
-                            color = if (eqState.enabled) SonoraColors.Alabaster else SonoraColors.StoneDim
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (eqState.enabled) SonoraColors.Clay else SonoraColors.StoneDim
                         )
                     }
                     val preAmpNorm = ((eqState.preAmpDb + 6f) / 12f).coerceIn(0f, 1f)
@@ -414,33 +419,38 @@ fun EqualizerScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         Canvas(modifier = Modifier.fillMaxSize()) {
-                            val trackH = 3.dp.toPx()
+                            val trackH = 4.dp.toPx()
                             val trackY = (size.height - trackH) * 0.5f
                             val radius = trackH * 0.5f
                             val midX = size.width * 0.5f
-                            val thumbX = (preAmpNorm * size.width).coerceIn(5.dp.toPx(), size.width - 5.dp.toPx())
+                            val thumbX = (preAmpNorm * size.width).coerceIn(6.dp.toPx(), size.width - 6.dp.toPx())
                             drawRoundRect(
-                                color = Color(0xFF28282E),
+                                color = SonoraColors.LineWarm,
                                 topLeft = Offset(0f, trackY),
                                 size = Size(size.width, trackH),
                                 cornerRadius = CornerRadius(radius, radius)
                             )
                             drawLine(
-                                color = Color.White.copy(alpha = 0.22f),
+                                color = Color(0xFFD5CAB8),
                                 start = Offset(midX, 4.dp.toPx()),
                                 end = Offset(midX, size.height - 4.dp.toPx()),
-                                strokeWidth = 1f
+                                strokeWidth = 1.2.dp.toPx()
                             )
                             val fillStart = minOf(midX, thumbX)
                             val fillW = kotlin.math.abs(thumbX - midX)
                             drawRoundRect(
-                                color = if (eqState.enabled) SonoraColors.Alabaster else SonoraColors.StoneDim,
+                                color = if (eqState.enabled) SonoraColors.Clay else SonoraColors.StoneDim,
                                 topLeft = Offset(fillStart, trackY),
                                 size = Size(fillW, trackH),
                                 cornerRadius = CornerRadius(radius, radius)
                             )
                             drawCircle(
-                                color = if (eqState.enabled) SonoraColors.Alabaster else SonoraColors.StoneDim,
+                                color = SonoraColors.CardCream,
+                                radius = 7.dp.toPx(),
+                                center = Offset(thumbX, size.height * 0.5f)
+                            )
+                            drawCircle(
+                                color = if (eqState.enabled) SonoraColors.VelvetInk else SonoraColors.StoneDim,
                                 radius = 5.dp.toPx(),
                                 center = Offset(thumbX, size.height * 0.5f)
                             )
@@ -455,9 +465,9 @@ fun EqualizerScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(SonoraColors.SurfaceDark)
-                    .border(1.dp, SonoraColors.HairlineSoft, RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(SonoraColors.CardCream)
+                    .border(1.dp, SonoraColors.LineWarm, RoundedCornerShape(20.dp))
                     .padding(14.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
@@ -466,7 +476,7 @@ fun EqualizerScreen(
                     Text(
                         text = "Auto-EQ Hardware",
                         style = MaterialTheme.typography.titleMedium,
-                        color = SonoraColors.Alabaster
+                        color = SonoraColors.DeepInk
                     )
                     Text(
                         text = "Otomatis sesuaikan preset untuk earphone Apple & audio mobil.",
@@ -524,19 +534,28 @@ fun StreamSourcesSheet(
     }
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedBorderColor = SonoraColors.Alabaster.copy(alpha = 0.45f),
-        unfocusedBorderColor = SonoraColors.Hairline,
-        focusedTextColor = SonoraColors.Alabaster,
-        unfocusedTextColor = SonoraColors.Alabaster,
-        focusedLabelColor = SonoraColors.Alabaster,
+        focusedBorderColor = SonoraColors.Clay,
+        unfocusedBorderColor = SonoraColors.LineWarm,
+        focusedTextColor = SonoraColors.DeepInk,
+        unfocusedTextColor = SonoraColors.DeepInk,
+        focusedLabelColor = SonoraColors.Clay,
         unfocusedLabelColor = SonoraColors.StoneMuted,
-        cursorColor = SonoraColors.Alabaster
+        cursorColor = SonoraColors.VelvetInk,
+        focusedContainerColor = SonoraColors.Linen,
+        unfocusedContainerColor = SonoraColors.Linen
+    )
+
+    val switchColors = SwitchDefaults.colors(
+        checkedThumbColor = SonoraColors.CardCream,
+        checkedTrackColor = SonoraColors.VelvetInk,
+        uncheckedThumbColor = SonoraColors.CardCream,
+        uncheckedTrackColor = SonoraColors.LineWarm
     )
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(SonoraColors.Obsidian),
+            .background(SonoraColors.Linen),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
@@ -546,13 +565,13 @@ fun StreamSourcesSheet(
                     Icon(
                         Icons.AutoMirrored.Rounded.ArrowBack,
                         contentDescription = "Kembali",
-                        tint = SonoraColors.Alabaster
+                        tint = SonoraColors.DeepInk
                     )
                 }
                 Text(
                     text = "Sumber Stream Eksternal",
                     style = MaterialTheme.typography.headlineMedium,
-                    color = SonoraColors.Alabaster
+                    color = SonoraColors.DeepInk
                 )
             }
         }
@@ -561,31 +580,33 @@ fun StreamSourcesSheet(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(SonoraColors.SurfaceDark)
-                    .border(1.dp, SonoraColors.HairlineSoft, RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(SonoraColors.CardCream)
+                    .border(1.dp, SonoraColors.LineWarm, RoundedCornerShape(20.dp))
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("YouTube Music Bebas Iklan (Piped API)", style = MaterialTheme.typography.titleMedium, color = SonoraColors.Alabaster)
+                Text("Streaming Bebas Iklan (Piped API)", style = MaterialTheme.typography.titleMedium, color = SonoraColors.DeepInk)
                 Text(
-                    text = "YouTube Music bebas iklan sudah aktif otomatis (instance Piped & Invidious publik, fallback bergantian) — tidak perlu mengisi URL. Kolom di bawah hanya untuk instance Piped kustom.",
+                    text = "Streaming bebas iklan sudah aktif otomatis (instance publik dengan fallback bergantian) — kolom di bawah hanya untuk instance Piped kustom.",
                     fontSize = 12.sp,
                     color = SonoraColors.StoneMuted
                 )
                 OutlinedTextField(
                     value = pipedUrl,
                     onValueChange = { pipedUrl = it },
-                    label = { Text("URL Instance Piped (contoh: https://pipedapi.kavin.rocks)") },
+                    label = { Text("URL Instance Piped") },
                     singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
                     colors = fieldColors,
                     modifier = Modifier.fillMaxWidth()
                 )
                 Button(
                     onClick = { onSavePipedUrl(pipedUrl) },
+                    shape = RoundedCornerShape(99.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = SonoraColors.Alabaster,
-                        contentColor = SonoraColors.Obsidian
+                        containerColor = SonoraColors.VelvetInk,
+                        contentColor = SonoraColors.CardCream
                     ),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -598,39 +619,37 @@ fun StreamSourcesSheet(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(SonoraColors.SurfaceDark)
-                    .border(1.dp, SonoraColors.HairlineSoft, RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(SonoraColors.CardCream)
+                    .border(1.dp, SonoraColors.LineWarm, RoundedCornerShape(20.dp))
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("Server Musik Pribadi (Navidrome / Subsonic)", style = MaterialTheme.typography.titleMedium, color = SonoraColors.Alabaster)
-                OutlinedTextField(value = serverUrl, onValueChange = { serverUrl = it }, label = { Text("URL Server") }, singleLine = true, colors = fieldColors, modifier = Modifier.fillMaxWidth())
+                Text("Server Musik Pribadi (Navidrome / Subsonic)", style = MaterialTheme.typography.titleMedium, color = SonoraColors.DeepInk)
+                OutlinedTextField(value = serverUrl, onValueChange = { serverUrl = it }, label = { Text("URL Server") }, singleLine = true, shape = RoundedCornerShape(14.dp), colors = fieldColors, modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = username, onValueChange = { username = it }, label = { Text("Username") }, singleLine = true, colors = fieldColors, modifier = Modifier.weight(1f))
-                    OutlinedTextField(value = password, onValueChange = { password = it }, label = { Text("Password") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, colors = fieldColors, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = username, onValueChange = { username = it }, label = { Text("Username") }, singleLine = true, shape = RoundedCornerShape(14.dp), colors = fieldColors, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = password, onValueChange = { password = it }, label = { Text("Password") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, shape = RoundedCornerShape(14.dp), colors = fieldColors, modifier = Modifier.weight(1f))
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Raw Lossless (FLAC/ALAC)", fontSize = 12.sp, color = SonoraColors.Alabaster)
+                    Text("Raw Lossless (FLAC/ALAC)", fontSize = 12.sp, color = SonoraColors.DeepInk)
                     Switch(
                         checked = preferRaw,
                         onCheckedChange = { preferRaw = it },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = SonoraColors.Obsidian,
-                            checkedTrackColor = SonoraColors.Alabaster
-                        )
+                        colors = switchColors
                     )
                 }
                 Button(
                     onClick = { onSyncNavidrome(NavidromeConfig(serverUrl, username, password, preferRaw, pipedUrl)) },
                     enabled = !syncBusy,
+                    shape = RoundedCornerShape(99.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = SonoraColors.Alabaster,
-                        contentColor = SonoraColors.Obsidian
+                        containerColor = SonoraColors.VelvetInk,
+                        contentColor = SonoraColors.CardCream
                     ),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    if (syncBusy) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = SonoraColors.Obsidian)
+                    if (syncBusy) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = SonoraColors.CardCream)
                     else Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                     Text("  Sinkronkan Server", fontWeight = FontWeight.Bold)
                 }
@@ -644,17 +663,17 @@ fun StreamSourcesSheet(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(SonoraColors.SurfaceDark)
-                    .border(1.dp, SonoraColors.HairlineSoft, RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(SonoraColors.CardCream)
+                    .border(1.dp, SonoraColors.LineWarm, RoundedCornerShape(20.dp))
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("Tambah URL Stream Langsung", style = MaterialTheme.typography.titleMedium, color = SonoraColors.Alabaster)
-                OutlinedTextField(value = streamUrl, onValueChange = { streamUrl = it }, label = { Text("URL Audio (.flac / .wav / .mp3)") }, singleLine = true, colors = fieldColors, modifier = Modifier.fillMaxWidth())
+                Text("Tambah URL Stream Langsung", style = MaterialTheme.typography.titleMedium, color = SonoraColors.DeepInk)
+                OutlinedTextField(value = streamUrl, onValueChange = { streamUrl = it }, label = { Text("URL Audio (.flac / .wav / .mp3)") }, singleLine = true, shape = RoundedCornerShape(14.dp), colors = fieldColors, modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = streamTitle, onValueChange = { streamTitle = it }, label = { Text("Judul") }, singleLine = true, colors = fieldColors, modifier = Modifier.weight(1f))
-                    OutlinedTextField(value = streamArtist, onValueChange = { streamArtist = it }, label = { Text("Artis") }, singleLine = true, colors = fieldColors, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = streamTitle, onValueChange = { streamTitle = it }, label = { Text("Judul") }, singleLine = true, shape = RoundedCornerShape(14.dp), colors = fieldColors, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = streamArtist, onValueChange = { streamArtist = it }, label = { Text("Artis") }, singleLine = true, shape = RoundedCornerShape(14.dp), colors = fieldColors, modifier = Modifier.weight(1f))
                 }
                 Button(
                     onClick = {
@@ -663,9 +682,10 @@ fun StreamSourcesSheet(
                             streamUrl = ""; streamTitle = ""; streamArtist = ""
                         }
                     },
+                    shape = RoundedCornerShape(99.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = SonoraColors.Alabaster,
-                        contentColor = SonoraColors.Obsidian
+                        containerColor = SonoraColors.VelvetInk,
+                        contentColor = SonoraColors.CardCream
                     ),
                     modifier = Modifier.fillMaxWidth()
                 ) {

@@ -131,6 +131,64 @@ object SonoraTubeClient {
         songs.distinctBy { it.id }.take(limit).map(::songToTrack)
     }
 
+    /** Scrape live YouTube Music Moods & Genres + Charts entry for Search discovery. */
+    suspend fun moodAndGenres(limit: Int = 18): List<com.sonora.hifi.model.SearchCategory> = withContext(Dispatchers.IO) {
+        ensureLocale()
+        ensureVisitorData()
+        val sections = runCatching { YouTube.moodAndGenres().getOrNull() }.getOrNull().orEmpty()
+        val out = mutableListOf<com.sonora.hifi.model.SearchCategory>()
+        out += com.sonora.hifi.model.SearchCategory(
+            title = "Tangga Lagu",
+            subtitle = "Terpopuler minggu ini",
+            isChart = true
+        )
+        for (sec in sections) {
+            for (item in sec.items) {
+                val bid = item.endpoint.browseId
+                if (item.title.isNotBlank() && bid.isNotBlank()) {
+                    out += com.sonora.hifi.model.SearchCategory(
+                        title = item.title,
+                        browseId = bid,
+                        params = item.endpoint.params,
+                        subtitle = sec.title
+                    )
+                }
+            }
+        }
+        out.distinctBy { it.title.lowercase() }.take(limit)
+    }
+
+    /** Browse a YouTube Music mood/genre page or fallback to song search by title. */
+    suspend fun browseCategory(
+        category: com.sonora.hifi.model.SearchCategory,
+        limit: Int = 35
+    ): List<Track> = withContext(Dispatchers.IO) {
+        ensureLocale()
+        ensureVisitorData()
+        if (category.isChart) {
+            val charts = chartTracks(limit)
+            if (charts.isNotEmpty()) return@withContext charts
+        }
+        val bid = category.browseId
+        if (!bid.isNullOrBlank()) {
+            val page = runCatching { YouTube.browse(bid, category.params).getOrNull() }.getOrNull()
+            val songs = page?.items?.flatMap { it.items }?.filterIsInstance<SongItem>().orEmpty()
+            if (songs.isNotEmpty()) {
+                return@withContext songs.distinctBy { it.id }.take(limit).map(::songToTrack)
+            }
+        }
+        search(category.title, limit)
+    }
+
+    /** Scrape YouTube Music chart songs directly (FEmusic_charts). */
+    suspend fun chartTracks(limit: Int = 35): List<Track> = withContext(Dispatchers.IO) {
+        ensureLocale()
+        ensureVisitorData()
+        val charts = runCatching { YouTube.getChartsPage().getOrNull() }.getOrNull()
+        val songs = charts?.sections?.flatMap { it.items }?.filterIsInstance<SongItem>().orEmpty()
+        songs.distinctBy { it.id }.take(limit).map(::songToTrack)
+    }
+
     /**
      * Resolve highest-quality audio stream with Sonora's multi-client player call:
      * verifies the returned CDN URL responds with HTTP 200/206 (skipping 403 PO-token blocks)

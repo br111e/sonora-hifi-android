@@ -114,6 +114,21 @@ data class NavidromeConfig(
 )
 
 @Serializable
+data class SearchHistoryItem(
+    val query: String,
+    val timestampMs: Long
+)
+
+@Serializable
+data class SearchCategory(
+    val title: String,
+    val browseId: String? = null,
+    val params: String? = null,
+    val subtitle: String = "",
+    val isChart: Boolean = false
+)
+
+@Serializable
 data class PersistedStore(
     val playlists: List<Playlist> = emptyList(),
     val likedTrackIds: List<String> = emptyList(),
@@ -129,7 +144,9 @@ data class PersistedStore(
     val lastTrack: Track? = null,
     val lastQueue: List<String> = emptyList(),
     val lastQueueIsPlaylist: Boolean = false,
-    val lyricOffsets: Map<String, Long> = emptyMap()
+    val lyricOffsets: Map<String, Long> = emptyMap(),
+    val searchHistory: List<SearchHistoryItem> = emptyList(),
+    val cachedMoodCategories: List<SearchCategory> = emptyList()
 )
 
 object EqPresets {

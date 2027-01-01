@@ -47,6 +47,8 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
 
     val tracks: StateFlow<List<Track>> = repo.tracks
     val searchResults: StateFlow<List<Track>> = repo.searchResults
+    val searchHistory: StateFlow<List<String>> = repo.searchHistory
+    val moodCategories: StateFlow<List<com.sonora.hifi.model.SearchCategory>> = repo.moodCategories
     val playlists: StateFlow<List<Playlist>> = repo.playlists
     val playlistTracks: StateFlow<Map<String, List<Track>>> = repo.playlistTracks
     val downloadQuality: StateFlow<String> = repo.downloadQuality
@@ -56,6 +58,10 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
     fun setDownloadQuality(label: String) { repo.setDownloadQuality(label) }
     fun setStreamQuality(label: String) { repo.setStreamQuality(label) }
     fun setDownloadWifiOnly(enabled: Boolean) { repo.setDownloadWifiOnly(enabled) }
+    fun addSearchHistory(query: String) { repo.addSearchHistory(query) }
+    fun removeSearchHistory(query: String) { repo.removeSearchHistory(query) }
+    fun clearSearchHistory() { repo.clearSearchHistory() }
+    suspend fun resolveTrackForShare(track: Track): Track = repo.resolvePlayableTrack(track)
 
     private fun isOnWifi(): Boolean {
         return try {
@@ -300,23 +306,51 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
                 _currentTrack.value = tracks.value.firstOrNull()
             }
         }
+        viewModelScope.launch {
+            repo.refreshSearchDiscovery()
+        }
+    }
+
+    private var lastDiscoveryFetchMs = 0L
+
+    fun refreshSearchDiscovery(force: Boolean = false) {
+        val now = System.currentTimeMillis()
+        if (!force && now - lastDiscoveryFetchMs < 15 * 60 * 1000L) return
+        lastDiscoveryFetchMs = now
+        viewModelScope.launch {
+            repo.refreshSearchDiscovery()
+        }
+    }
+
+    fun openMoodCategory(category: com.sonora.hifi.model.SearchCategory) {
+        searchJob?.cancel()
+        searchJob = viewModelScope.launch {
+            _isSearching.value = true
+            repo.browseCategory(category)
+            _isSearching.value = false
+        }
     }
 
     fun refreshStreams() {
         viewModelScope.launch {
             val count = repo.refreshAdFreeDiscovery()
+            repo.refreshSearchDiscovery()
             if (count > 0) showToast("Katalog stream bebas iklan diperbarui ($count lagu)")
             else showToast("Offline / jaringan tidak tersedia")
         }
     }
 
-    fun searchMusic(query: String, genre: String? = null) {
+    fun searchMusic(query: String, genre: String? = null, recordHistory: Boolean = false) {
         searchJob?.cancel()
         searchJob = viewModelScope.launch {
-            if (query.isNotBlank() && genre == null) delay(280L)
+            if (query.isNotBlank() && genre == null) delay(if (recordHistory) 0L else 380L)
             _isSearching.value = true
             repo.searchStreamingAndLocal(query, genre)
             _isSearching.value = false
+            val trimmed = query.trim()
+            if (genre == null && trimmed.length >= 2 && (recordHistory || trimmed.length >= 3)) {
+                repo.addSearchHistory(trimmed)
+            }
         }
     }
 

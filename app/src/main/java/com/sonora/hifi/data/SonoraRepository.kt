@@ -5,6 +5,8 @@ import com.sonora.hifi.model.EqState
 import com.sonora.hifi.model.NavidromeConfig
 import com.sonora.hifi.model.PersistedStore
 import com.sonora.hifi.model.Playlist
+import com.sonora.hifi.model.SearchCategory
+import com.sonora.hifi.model.SearchHistoryItem
 import com.sonora.hifi.model.Track
 import com.sonora.hifi.model.TrackSourceType
 import kotlinx.coroutines.CoroutineScope
@@ -19,6 +21,21 @@ import kotlinx.serialization.json.Json
 import java.io.File
 
 class SonoraRepository(private val context: Context) {
+
+    companion object {
+        const val SEARCH_HISTORY_TTL_MS = 30L * 24L * 60L * 60L * 1000L
+        private const val MAX_SEARCH_HISTORY = 30
+
+        val DEFAULT_SEARCH_CATEGORIES = listOf(
+            SearchCategory(title = "Tangga Lagu", subtitle = "Terpopuler minggu ini", isChart = true),
+            SearchCategory(title = "Electronic", subtitle = "Energi · Synth"),
+            SearchCategory(title = "Hip-Hop", subtitle = "Beat · Flow"),
+            SearchCategory(title = "Pop", subtitle = "Melodi · Segar"),
+            SearchCategory(title = "Lo-Fi", subtitle = "Tenang · Fokus"),
+            SearchCategory(title = "Jazz", subtitle = "Hangat · Klasik"),
+            SearchCategory(title = "Akustik", subtitle = "Natural · Pagi")
+        )
+    }
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -49,6 +66,12 @@ class SonoraRepository(private val context: Context) {
 
     private val _searchResults = MutableStateFlow<List<Track>>(emptyList())
     val searchResults: StateFlow<List<Track>> = _searchResults.asStateFlow()
+
+    private val _searchHistory = MutableStateFlow<List<String>>(emptyList())
+    val searchHistory: StateFlow<List<String>> = _searchHistory.asStateFlow()
+
+    private val _moodCategories = MutableStateFlow<List<SearchCategory>>(DEFAULT_SEARCH_CATEGORIES)
+    val moodCategories: StateFlow<List<SearchCategory>> = _moodCategories.asStateFlow()
 
     private val _playlists = MutableStateFlow<List<Playlist>>(emptyList())
     val playlists: StateFlow<List<Playlist>> = _playlists.asStateFlow()
@@ -132,6 +155,15 @@ class SonoraRepository(private val context: Context) {
             )
             saveStore()
         }
+        val prunedHistory = pruneHistory(persisted.searchHistory)
+        if (prunedHistory.size != persisted.searchHistory.size) {
+            persisted = persisted.copy(searchHistory = prunedHistory)
+            saveStore()
+        }
+        _searchHistory.value = prunedHistory.map { it.query }
+        if (persisted.cachedMoodCategories.isNotEmpty()) {
+            _moodCategories.value = persisted.cachedMoodCategories
+        }
         _eqState.value = persisted.eqState
         _navidromeConfig.value = persisted.navidromeConfig
         _downloadQuality.value = persisted.downloadQuality
@@ -143,6 +175,15 @@ class SonoraRepository(private val context: Context) {
         rebuildPlaylists()
         rebuildTrackList()
         _loaded.value = true
+    }
+
+    private fun pruneHistory(list: List<SearchHistoryItem>): List<SearchHistoryItem> {
+        val cutoff = System.currentTimeMillis() - SEARCH_HISTORY_TTL_MS
+        return list
+            .filter { it.query.isNotBlank() && it.timestampMs >= cutoff }
+            .sortedByDescending { it.timestampMs }
+            .distinctBy { it.query.lowercase() }
+            .take(MAX_SEARCH_HISTORY)
     }
 
     private fun loadStore(): PersistedStore {
@@ -240,6 +281,52 @@ class SonoraRepository(private val context: Context) {
         val merged = (localMatches + remote).distinctBy { it.id }
         registerTracks(merged)
         val combined = applyOffline(merged)
+        _searchResults.value = combined
+        return combined
+    }
+
+    fun addSearchHistory(rawQuery: String) {
+        val clean = rawQuery.trim()
+        if (clean.length < 2) return
+        val now = System.currentTimeMillis()
+        val updated = pruneHistory(
+            listOf(SearchHistoryItem(clean, now)) +
+                persisted.searchHistory.filterNot { it.query.equals(clean, ignoreCase = true) }
+        )
+        persisted = persisted.copy(searchHistory = updated)
+        _searchHistory.value = updated.map { it.query }
+        saveStore()
+    }
+
+    fun removeSearchHistory(query: String) {
+        val updated = pruneHistory(
+            persisted.searchHistory.filterNot { it.query.equals(query, ignoreCase = true) }
+        )
+        persisted = persisted.copy(searchHistory = updated)
+        _searchHistory.value = updated.map { it.query }
+        saveStore()
+    }
+
+    fun clearSearchHistory() {
+        persisted = persisted.copy(searchHistory = emptyList())
+        _searchHistory.value = emptyList()
+        saveStore()
+    }
+
+    suspend fun refreshSearchDiscovery(): Int {
+        val fetched = runCatching { streamClient.fetchMoodAndGenres(18) }.getOrNull().orEmpty()
+        if (fetched.size >= 4) {
+            _moodCategories.value = fetched
+            persisted = persisted.copy(cachedMoodCategories = fetched)
+            saveStore()
+        }
+        return fetched.size
+    }
+
+    suspend fun browseCategory(category: SearchCategory): List<Track> {
+        val remote = streamClient.browseCategory(category, 35)
+        registerTracks(remote)
+        val combined = applyOffline(remote.distinctBy { it.id })
         _searchResults.value = combined
         return combined
     }

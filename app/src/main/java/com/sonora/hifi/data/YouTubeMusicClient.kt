@@ -563,6 +563,20 @@ class YouTubeMusicClient {
         runCatching { SonoraTubeClient.homeTracks(limit) }.getOrNull().orEmpty()
     }
 
+    /** Scrape live YouTube Music Moods & Genres + Charts categories for Search. */
+    suspend fun fetchMoodAndGenres(limit: Int = 18): List<com.sonora.hifi.model.SearchCategory> =
+        withContext(Dispatchers.IO) {
+            runCatching { SonoraTubeClient.moodAndGenres(limit) }.getOrNull().orEmpty()
+        }
+
+    /** Browse tracks inside a scraped YouTube Music mood/genre or chart category. */
+    suspend fun browseCategory(
+        category: com.sonora.hifi.model.SearchCategory,
+        limit: Int = 35
+    ): List<Track> = withContext(Dispatchers.IO) {
+        runCatching { SonoraTubeClient.browseCategory(category, limit) }.getOrNull().orEmpty()
+    }
+
     /** Resolve the best playable audio-only stream (verified HTTP 200/206) for a YouTube video id. */
     suspend fun resolveAudio(
         videoId: String,

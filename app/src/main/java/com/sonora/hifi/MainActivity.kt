@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.GraphicEq
@@ -56,6 +57,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -86,8 +88,14 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(AndroidColor.parseColor("#070709")),
-            navigationBarStyle = SystemBarStyle.dark(AndroidColor.parseColor("#070709"))
+            statusBarStyle = SystemBarStyle.light(
+                AndroidColor.parseColor("#F7F3EC"),
+                AndroidColor.parseColor("#F7F3EC")
+            ),
+            navigationBarStyle = SystemBarStyle.light(
+                AndroidColor.parseColor("#F7F3EC"),
+                AndroidColor.parseColor("#F7F3EC")
+            )
         )
         setContent {
             SonoraTheme {
@@ -103,6 +111,8 @@ fun SonoraAppRoot(vm: SonoraViewModel = viewModel()) {
 
     val tracks by vm.tracks.collectAsState()
     val searchResults by vm.searchResults.collectAsState()
+    val searchHistory by vm.searchHistory.collectAsState()
+    val moodCategories by vm.moodCategories.collectAsState()
     val playlists by vm.playlists.collectAsState()
     val playlistTracks by vm.playlistTracks.collectAsState()
     val lyrics by vm.lyrics.collectAsState()
@@ -187,15 +197,17 @@ fun SonoraAppRoot(vm: SonoraViewModel = viewModel()) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(SonoraColors.Obsidian)
+            .background(SonoraColors.Linen)
     ) {
         Scaffold(
-            containerColor = SonoraColors.Obsidian,
+            containerColor = SonoraColors.Linen,
             bottomBar = {
                 Column(
                     modifier = Modifier
-                        .background(SonoraColors.Obsidian)
-                        .navigationBarsPadding()
+                        .fillMaxWidth()
+                        .background(SonoraColors.Linen)
+                        .navigationBarsPadding(),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     currentTrack?.let { activeTrack ->
                         val frac = if (durationMs > 0) positionMs.toFloat() / durationMs.toFloat() else 0f
@@ -214,60 +226,67 @@ fun SonoraAppRoot(vm: SonoraViewModel = viewModel()) {
                         )
                     }
 
-                    Row(
+                    // Centered Unified Floating Dock with Terracotta Clay active dot
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 10.dp)
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(Color(0xFF0E0E11))
-                            .border(1.dp, SonoraColors.HairlineSoft, RoundedCornerShape(20.dp))
-                            .padding(horizontal = 8.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically
+                            .padding(top = 6.dp, bottom = 10.dp),
+                        contentAlignment = Alignment.Center
                     ) {
-                        MainTab.entries.forEach { tab ->
-                            val selected = currentTab == tab
-                            val icon = when (tab) {
-                                MainTab.HOME -> if (selected) Icons.Rounded.Home else Icons.Outlined.Home
-                                MainTab.SEARCH -> if (selected) Icons.Rounded.Search else Icons.Outlined.Search
-                                MainTab.LIBRARY -> if (selected) Icons.Rounded.LibraryMusic else Icons.Outlined.LibraryMusic
-                                MainTab.EQUALIZER -> if (selected) Icons.Rounded.GraphicEq else Icons.Outlined.GraphicEq
-                            }
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .clickable(
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = null
-                                    ) {
-                                        currentTab = tab
-                                        showStreamSources = false
-                                    }
-                                    .padding(vertical = 2.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(3.dp)
-                            ) {
-                                Icon(
-                                    imageVector = icon,
-                                    contentDescription = tab.label,
-                                    tint = if (selected) SonoraColors.Alabaster else SonoraColors.StoneDim,
-                                    modifier = Modifier.size(21.dp)
+                        Row(
+                            modifier = Modifier
+                                .width(256.dp)
+                                .height(52.dp)
+                                .shadow(
+                                    elevation = 10.dp,
+                                    shape = RoundedCornerShape(99.dp),
+                                    ambientColor = Color(0x1C2C2633),
+                                    spotColor = Color(0x1C2C2633)
                                 )
-                                Text(
-                                    text = tab.label,
-                                    fontSize = 10.sp,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                    color = if (selected) SonoraColors.Alabaster else SonoraColors.StoneDim,
-                                    maxLines = 1
-                                )
-                                Box(
+                                .clip(RoundedCornerShape(99.dp))
+                                .background(SonoraColors.CardCream)
+                                .border(1.dp, SonoraColors.LineWarm, RoundedCornerShape(99.dp))
+                                .padding(horizontal = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            MainTab.entries.forEach { tab ->
+                                val selected = currentTab == tab
+                                val icon = when (tab) {
+                                    MainTab.HOME -> if (selected) Icons.Rounded.Home else Icons.Outlined.Home
+                                    MainTab.SEARCH -> if (selected) Icons.Rounded.Search else Icons.Outlined.Search
+                                    MainTab.LIBRARY -> if (selected) Icons.Rounded.LibraryMusic else Icons.Outlined.LibraryMusic
+                                    MainTab.EQUALIZER -> if (selected) Icons.Rounded.GraphicEq else Icons.Outlined.GraphicEq
+                                }
+                                Column(
                                     modifier = Modifier
-                                        .width(16.dp)
-                                        .height(2.dp)
+                                        .weight(1f)
+                                        .height(44.dp)
                                         .clip(RoundedCornerShape(99.dp))
-                                        .background(if (selected) SonoraColors.Alabaster else Color.Transparent)
-                                )
+                                        .clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null
+                                        ) {
+                                            currentTab = tab
+                                            showStreamSources = false
+                                        },
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center
+                                ) {
+                                    Icon(
+                                        imageVector = icon,
+                                        contentDescription = tab.label,
+                                        tint = if (selected) SonoraColors.DeepInk else SonoraColors.StoneDim,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .padding(top = 3.dp)
+                                            .size(4.5.dp)
+                                            .clip(CircleShape)
+                                            .background(if (selected) SonoraColors.Clay else Color.Transparent)
+                                    )
+                                }
                             }
                         }
                     }
@@ -336,7 +355,13 @@ fun SonoraAppRoot(vm: SonoraViewModel = viewModel()) {
                             likedIds = likedIds,
                             downloadProgress = downloadProgress,
                             isSearching = isSearching,
-                            onSearch = { q, g -> vm.searchMusic(q, g) },
+                            searchHistory = searchHistory,
+                            moodCategories = moodCategories,
+                            onRefreshDiscovery = { vm.refreshSearchDiscovery() },
+                            onOpenMood = { cat -> vm.openMoodCategory(cat) },
+                            onRemoveHistory = { q -> vm.removeSearchHistory(q) },
+                            onClearHistory = { vm.clearSearchHistory() },
+                            onSearch = { q, g, rec -> vm.searchMusic(q, g, rec) },
                             onPlayTrack = { track, q -> vm.playTrack(track, q) },
                             onToggleLike = { vm.toggleLike(it) },
                             onDownloadOffline = { vm.downloadOffline(it) },
@@ -426,7 +451,9 @@ fun SonoraAppRoot(vm: SonoraViewModel = viewModel()) {
                     lyricOffsetMs = lyricOffset,
                     onNudgeLyricOffset = { vm.nudgeLyricOffset(it) },
                     playlists = playlists,
-                    onAddToPlaylist = { plId -> vm.addToPlaylist(plId, active.id) }
+                    onAddToPlaylist = { plId -> vm.addToPlaylist(plId, active.id) },
+                    onResolveTrackForShare = { vm.resolveTrackForShare(it) },
+                    onStatusMessage = { vm.showToast(it) }
                 )
             }
         }
@@ -456,11 +483,12 @@ fun SonoraAppRoot(vm: SonoraViewModel = viewModel()) {
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
                     .padding(top = 12.dp, start = 20.dp, end = 20.dp)
+                    .shadow(8.dp, RoundedCornerShape(99.dp))
                     .clip(RoundedCornerShape(99.dp))
-                    .background(SonoraColors.Alabaster)
+                    .background(SonoraColors.VelvetInk)
                     .padding(horizontal = 16.dp, vertical = 9.dp)
             ) {
-                Text(text = msg, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = SonoraColors.Obsidian)
+                Text(text = msg, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = SonoraColors.CardCream)
             }
         }
     }

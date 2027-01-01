@@ -166,7 +166,6 @@ class SonoraPlaybackService : MediaLibraryService() {
 
     companion object {
         const val ROOT_ID = "sonora_root"
-        const val FOLDER_DEMO = "folder_demo"
         const val FOLDER_OFFLINE = "folder_offline"
     }
 
@@ -604,10 +603,8 @@ class SonoraPlaybackService : MediaLibraryService() {
 
             val items = when (parentId) {
                 ROOT_ID -> listOf(
-                    browsableItem(FOLDER_DEMO, "Studio Hi-Res Demo"),
                     browsableItem(FOLDER_OFFLINE, "Tersedia Offline (${tracks.count { it.isOfflineAvailable }})")
                 )
-                FOLDER_DEMO -> tracks.filter { it.sourceType.name == "DEMO_HIRES" }.map { toAutoMediaItem(it) }
                 FOLDER_OFFLINE -> tracks.filter { it.isOfflineAvailable }.map { toAutoMediaItem(it) }
                 else -> emptyList()
             }
