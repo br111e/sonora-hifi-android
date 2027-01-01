@@ -195,19 +195,33 @@ object ShareCardGenerator {
         }
     }
 
-    fun launchShareIntent(context: Context, result: ShareCardResult) {
+    fun launchShareIntent(
+        context: Context,
+        result: ShareCardResult,
+        targetPackages: List<String> = emptyList()
+    ) {
         val uri = FileProvider.getUriForFile(
             context,
             "${context.packageName}.fileprovider",
             result.file
         )
-        val intent = Intent(Intent.ACTION_SEND).apply {
+        val baseIntent = Intent(Intent.ACTION_SEND).apply {
             type = result.mimeType
             putExtra(Intent.EXTRA_STREAM, uri)
             putExtra(Intent.EXTRA_TEXT, result.caption)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        val chooser = Intent.createChooser(intent, "Bagikan Kartu Symphonia").apply {
+        for (pkg in targetPackages) {
+            try {
+                val targeted = Intent(baseIntent).setPackage(pkg)
+                context.startActivity(targeted)
+                return
+            } catch (_: Throwable) {
+                // App not installed or doesn't accept this mimeType; try next or chooser
+            }
+        }
+        val chooser = Intent.createChooser(baseIntent, "Bagikan").apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         context.startActivity(chooser)

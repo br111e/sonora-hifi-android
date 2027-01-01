@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -35,8 +36,10 @@ import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.FormatQuote
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -47,15 +50,11 @@ import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -69,10 +68,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -80,6 +84,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import androidx.media3.common.Player
 import com.sonora.hifi.audio.LiveDecoderFormat
 import com.sonora.hifi.model.AudioDeviceStatus
@@ -135,6 +140,7 @@ fun NowPlayingScreen(
     var selectedTemplate by remember { mutableStateOf(ShareCardTemplate.STORY_9_16) }
     var includeLyricsInShare by remember { mutableStateOf(true) }
     var isGeneratingShare by remember { mutableStateOf(false) }
+    var generatingTargetId by remember { mutableStateOf<String?>(null) }
 
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -221,7 +227,7 @@ fun NowPlayingScreen(
                         containerColor = SonoraColors.CardCream
                     ) {
                         DropdownMenuItem(
-                            text = { Text("Bagikan Kartu (MP4)", color = SonoraColors.DeepInk) },
+                            text = { Text("Bagikan", color = SonoraColors.DeepInk) },
                             leadingIcon = { Icon(Icons.Rounded.Share, null, tint = SonoraColors.Clay) },
                             onClick = {
                                 menuOpen = false
@@ -612,176 +618,173 @@ fun NowPlayingScreen(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        // Share Card Picker Dialog (3 Soft Matte Atelier Templates -> MP4 + Audio / PNG fallback)
+        // Minimal Icon-Only Share Sheet (WA, IG, TG, FB, More)
         if (showShareDialog) {
-            AlertDialog(
-                onDismissRequest = { if (!isGeneratingShare) showShareDialog = false },
-                containerColor = SonoraColors.CardCream,
-                title = {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            "Bagikan Kartu Symphonia",
-                            color = SonoraColors.DeepInk,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 17.sp
+            val triggerShare: (String, List<String>) -> Unit = { targetId, packages ->
+                if (!isGeneratingShare) {
+                    isGeneratingShare = true
+                    generatingTargetId = targetId
+                    val startIdx = (activeLyricIndex - 1).coerceAtLeast(0)
+                    val snippet = shownLyrics.drop(startIdx).take(3).map { it.text }
+                    scope.launch {
+                        val resolvedTrack = runCatching { onResolveTrackForShare(track) }.getOrDefault(track)
+                        val res = ShareCardGenerator.generateAndShare(
+                            context = ctx,
+                            track = resolvedTrack,
+                            template = selectedTemplate,
+                            positionMs = positionMs,
+                            lyricSnippet = snippet,
+                            includeLyrics = includeLyricsInShare
                         )
-                        Text(
-                            "Video MP4 + klip audio (tanpa link YouTube)",
-                            color = SonoraColors.StoneMuted,
-                            fontSize = 11.5.sp
-                        )
+                        isGeneratingShare = false
+                        generatingTargetId = null
+                        res.onSuccess { card ->
+                            showShareDialog = false
+                            onStatusMessage(
+                                if (card.isVideo) "Siap dibagikan" else "Gambar siap dibagikan"
+                            )
+                            ShareCardGenerator.launchShareIntent(ctx, card, packages)
+                        }.onFailure {
+                            onStatusMessage("Gagal menyiapkan file")
+                        }
                     }
-                },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        ShareCardTemplate.entries.forEachIndexed { idx, tpl ->
-                            val selected = selectedTemplate == tpl
-                            val pastelBg = when (idx) {
-                                0 -> SonoraColors.LavenderBg
-                                1 -> SonoraColors.PeachBg
-                                else -> SonoraColors.RoseBg
-                            }
-                            val pastelInk = when (idx) {
-                                0 -> SonoraColors.LavenderInk
-                                1 -> SonoraColors.PeachInk
-                                else -> SonoraColors.RoseInk
-                            }
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .background(if (selected) pastelBg else SonoraColors.Linen)
-                                    .border(
-                                        width = if (selected) 1.5.dp else 1.dp,
-                                        color = if (selected) SonoraColors.Clay else SonoraColors.LineWarm,
-                                        shape = RoundedCornerShape(16.dp)
-                                    )
-                                    .clickable(enabled = !isGeneratingShare) { selectedTemplate = tpl }
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "0${idx + 1} · ${tpl.title}",
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 13.sp,
-                                        color = if (selected) pastelInk else SonoraColors.DeepInk
-                                    )
-                                    Text(
-                                        text = tpl.subtitle,
-                                        fontSize = 11.sp,
-                                        color = SonoraColors.StoneMuted
-                                    )
-                                }
+                }
+            }
+
+            Dialog(onDismissRequest = { if (!isGeneratingShare) showShareDialog = false }) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(28.dp))
+                        .background(SonoraColors.CardCream)
+                        .border(1.dp, SonoraColors.LineWarm, RoundedCornerShape(28.dp))
+                        .padding(horizontal = 20.dp, vertical = 18.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(18.dp)
+                ) {
+                    // Subtle handle
+                    Box(
+                        modifier = Modifier
+                            .width(34.dp)
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(99.dp))
+                            .background(SonoraColors.LineWarm)
+                    )
+
+                    // Pure icon row: WhatsApp, Instagram, Telegram, Facebook, More
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        ShareBrandIconCircle(
+                            bg = SonoraColors.SageBg,
+                            contentDescription = "WhatsApp",
+                            busy = generatingTargetId == "wa",
+                            enabled = !isGeneratingShare,
+                            onClick = { triggerShare("wa", listOf("com.whatsapp", "com.whatsapp.w4b")) }
+                        ) {
+                            WhatsAppGlyph(color = SonoraColors.SageInk)
+                        }
+
+                        ShareBrandIconCircle(
+                            bg = SonoraColors.RoseBg,
+                            contentDescription = "Instagram",
+                            busy = generatingTargetId == "ig",
+                            enabled = !isGeneratingShare,
+                            onClick = { triggerShare("ig", listOf("com.instagram.android")) }
+                        ) {
+                            InstagramGlyph(color = SonoraColors.RoseInk)
+                        }
+
+                        ShareBrandIconCircle(
+                            bg = SonoraColors.SkyBg,
+                            contentDescription = "Telegram",
+                            busy = generatingTargetId == "tg",
+                            enabled = !isGeneratingShare,
+                            onClick = { triggerShare("tg", listOf("org.telegram.messenger", "org.telegram.plus")) }
+                        ) {
+                            TelegramGlyph(color = SonoraColors.SkyInk)
+                        }
+
+                        ShareBrandIconCircle(
+                            bg = SonoraColors.LavenderBg,
+                            contentDescription = "Facebook",
+                            busy = generatingTargetId == "fb",
+                            enabled = !isGeneratingShare,
+                            onClick = { triggerShare("fb", listOf("com.facebook.katana", "com.facebook.orca")) }
+                        ) {
+                            FacebookGlyph(color = SonoraColors.LavenderInk)
+                        }
+
+                        ShareBrandIconCircle(
+                            bg = SonoraColors.SurfaceElevated,
+                            contentDescription = "Lainnya",
+                            busy = generatingTargetId == "more",
+                            enabled = !isGeneratingShare,
+                            onClick = { triggerShare("more", emptyList()) }
+                        ) {
+                            Icon(
+                                Icons.Rounded.MoreHoriz,
+                                contentDescription = "Lainnya",
+                                tint = SonoraColors.DeepInk,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+
+                    // Compact ratio + lyric icon chips (no verbose labels)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf(
+                                ShareCardTemplate.STORY_9_16 to "9:16",
+                                ShareCardTemplate.SQUARE_1_1 to "1:1",
+                                ShareCardTemplate.LYRIC_4_5 to "4:5"
+                            ).forEach { (tpl, label) ->
+                                val active = selectedTemplate == tpl
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(99.dp))
-                                        .background(SonoraColors.CardCream)
-                                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                                        .background(if (active) SonoraColors.VelvetInk else SonoraColors.Linen)
+                                        .clickable(enabled = !isGeneratingShare) { selectedTemplate = tpl }
+                                        .padding(horizontal = 11.dp, vertical = 5.dp)
                                 ) {
                                     Text(
-                                        text = tpl.ratioLabel,
+                                        text = label,
                                         fontFamily = FontFamily.Monospace,
-                                        fontSize = 9.5.sp,
+                                        fontSize = 10.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = SonoraColors.DeepInk
+                                        color = if (active) SonoraColors.CardCream else SonoraColors.StoneMuted
                                     )
                                 }
                             }
                         }
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
+                        val lyricActive = includeLyricsInShare && shownLyrics.isNotEmpty()
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(CircleShape)
+                                .background(if (lyricActive) SonoraColors.Clay else SonoraColors.Linen)
+                                .clickable(enabled = !isGeneratingShare && shownLyrics.isNotEmpty()) {
+                                    includeLyricsInShare = !includeLyricsInShare
+                                },
+                            contentAlignment = Alignment.Center
                         ) {
-                            Text(
-                                "Sertakan kutipan lirik",
-                                fontSize = 12.5.sp,
-                                color = SonoraColors.DeepInk,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Switch(
-                                checked = includeLyricsInShare,
-                                onCheckedChange = { includeLyricsInShare = it },
-                                enabled = !isGeneratingShare && shownLyrics.isNotEmpty(),
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = SonoraColors.CardCream,
-                                    checkedTrackColor = SonoraColors.VelvetInk,
-                                    uncheckedThumbColor = SonoraColors.CardCream,
-                                    uncheckedTrackColor = SonoraColors.LineWarm
-                                )
+                            Icon(
+                                Icons.Rounded.FormatQuote,
+                                contentDescription = "Lirik",
+                                tint = if (lyricActive) SonoraColors.CardCream else SonoraColors.StoneDim,
+                                modifier = Modifier.size(16.dp)
                             )
                         }
-
-                        if (isGeneratingShare) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    color = SonoraColors.Clay,
-                                    strokeWidth = 2.dp
-                                )
-                                Text(
-                                    "Merender kartu & klip audio...",
-                                    fontSize = 12.sp,
-                                    color = SonoraColors.StoneMuted
-                                )
-                            }
-                        }
-                    }
-                },
-                confirmButton = {
-                    Button(
-                        enabled = !isGeneratingShare,
-                        onClick = {
-                            isGeneratingShare = true
-                            val startIdx = (activeLyricIndex - 1).coerceAtLeast(0)
-                            val snippet = shownLyrics.drop(startIdx).take(3).map { it.text }
-                            scope.launch {
-                                val resolvedTrack = runCatching { onResolveTrackForShare(track) }.getOrDefault(track)
-                                val res = ShareCardGenerator.generateAndShare(
-                                    context = ctx,
-                                    track = resolvedTrack,
-                                    template = selectedTemplate,
-                                    positionMs = positionMs,
-                                    lyricSnippet = snippet,
-                                    includeLyrics = includeLyricsInShare
-                                )
-                                isGeneratingShare = false
-                                res.onSuccess { card ->
-                                    showShareDialog = false
-                                    onStatusMessage(
-                                        if (card.isVideo) "Kartu video MP4 siap dibagikan"
-                                        else "Kartu gambar PNG siap dibagikan"
-                                    )
-                                    ShareCardGenerator.launchShareIntent(ctx, card)
-                                }.onFailure {
-                                    onStatusMessage("Gagal membuat kartu share")
-                                }
-                            }
-                        },
-                        shape = RoundedCornerShape(99.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = SonoraColors.VelvetInk,
-                            contentColor = SonoraColors.CardCream
-                        )
-                    ) {
-                        Text(if (isGeneratingShare) "Memproses..." else "Buat & Bagikan", fontWeight = FontWeight.Bold)
-                    }
-                },
-                dismissButton = {
-                    TextButton(
-                        enabled = !isGeneratingShare,
-                        onClick = { showShareDialog = false }
-                    ) {
-                        Text("Batal", color = SonoraColors.StoneMuted)
                     }
                 }
-            )
+            }
         }
 
         if (showAddToPlaylist) {
@@ -1015,3 +1018,118 @@ fun CarCockpitScreen(
         }
     }
 }
+
+@Composable
+private fun ShareBrandIconCircle(
+    bg: Color,
+    contentDescription: String,
+    busy: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .background(bg)
+            .clickable(enabled = enabled) { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        if (busy) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(20.dp),
+                color = SonoraColors.VelvetInk,
+                strokeWidth = 2.dp
+            )
+        } else {
+            content()
+        }
+    }
+}
+
+@Composable
+private fun WhatsAppGlyph(color: Color) {
+    Canvas(modifier = Modifier.size(22.dp)) {
+        val w = size.width
+        val h = size.height
+        val stroke = Stroke(width = 1.9.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        // Outer speech bubble
+        val bubble = Path().apply {
+            addOval(androidx.compose.ui.geometry.Rect(w * 0.12f, h * 0.08f, w * 0.90f, h * 0.86f))
+        }
+        drawPath(bubble, color = color, style = stroke)
+        // Tiny tail notch at bottom-left
+        val tail = Path().apply {
+            moveTo(w * 0.23f, h * 0.72f)
+            lineTo(w * 0.12f, h * 0.92f)
+            lineTo(w * 0.36f, h * 0.83f)
+        }
+        drawPath(tail, color = color, style = stroke)
+        // Minimal phone receiver curve inside
+        val phone = Path().apply {
+            moveTo(w * 0.39f, h * 0.31f)
+            cubicTo(w * 0.36f, h * 0.48f, w * 0.50f, h * 0.62f, w * 0.66f, h * 0.60f)
+        }
+        drawPath(phone, color = color, style = Stroke(width = 2.1.dp.toPx(), cap = StrokeCap.Round))
+    }
+}
+
+@Composable
+private fun InstagramGlyph(color: Color) {
+    Canvas(modifier = Modifier.size(21.dp)) {
+        val stroke = Stroke(width = 1.9.dp.toPx())
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(size.width * 0.1f, size.height * 0.1f),
+            size = Size(size.width * 0.8f, size.height * 0.8f),
+            cornerRadius = CornerRadius(size.width * 0.24f, size.width * 0.24f),
+            style = stroke
+        )
+        drawCircle(
+            color = color,
+            radius = size.minDimension * 0.19f,
+            center = Offset(size.width * 0.5f, size.height * 0.5f),
+            style = stroke
+        )
+        drawCircle(
+            color = color,
+            radius = size.minDimension * 0.055f,
+            center = Offset(size.width * 0.73f, size.height * 0.27f)
+        )
+    }
+}
+
+@Composable
+private fun TelegramGlyph(color: Color) {
+    Canvas(modifier = Modifier.size(22.dp)) {
+        val w = size.width
+        val h = size.height
+        val plane = Path().apply {
+            moveTo(w * 0.90f, h * 0.14f)
+            lineTo(w * 0.08f, h * 0.47f)
+            lineTo(w * 0.39f, h * 0.58f)
+            lineTo(w * 0.76f, h * 0.28f)
+            lineTo(w * 0.48f, h * 0.64f)
+            lineTo(w * 0.78f, h * 0.85f)
+            close()
+        }
+        drawPath(
+            path = plane,
+            color = color,
+            style = Stroke(width = 1.7.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        )
+    }
+}
+
+@Composable
+private fun FacebookGlyph(color: Color) {
+    Text(
+        text = "f",
+        color = color,
+        fontSize = 24.sp,
+        fontWeight = FontWeight.ExtraBold,
+        fontFamily = FontFamily.SansSerif
+    )
+}
+
