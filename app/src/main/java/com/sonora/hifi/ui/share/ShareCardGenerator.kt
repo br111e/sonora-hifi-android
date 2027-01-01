@@ -82,6 +82,18 @@ data class ShareCardResult(
     val caption: String
 )
 
+private data class EncodedAudioPacket(
+    val data: ByteArray,
+    val ptsUs: Long,
+    val flags: Int
+)
+
+private data class PreparedAudioClip(
+    val format: MediaFormat,
+    val packets: List<EncodedAudioPacket>,
+    val durationUs: Long
+)
+
 object ShareCardGenerator {
 
     private val httpClient = OkHttpClient.Builder()
@@ -89,7 +101,7 @@ object ShareCardGenerator {
         .readTimeout(15, TimeUnit.SECONDS)
         .build()
 
-    // Soft Matte Atelier palette matching approved share card previews
+    // Soft Matte Atelier palette for share card renders
     private val LINEN = Color.parseColor("#F7F3EC")
     private val CREAM = Color.parseColor("#FDFBF7")
     private val LAVENDER = Color.parseColor("#E7E0F0")
@@ -120,9 +132,12 @@ object ShareCardGenerator {
             cleanupOldFiles(cacheDir)
 
             val safeStartMs = positionMs.coerceAtLeast(0L)
-            val endMs = (safeStartMs + template.clipDurationMs).coerceAtMost(track.durationMs.coerceAtLeast(template.clipDurationMs))
+            val endMs = (safeStartMs + template.clipDurationMs)
+                .coerceAtMost(track.durationMs.coerceAtLeast(template.clipDurationMs))
             val timeRangeLabel = "${formatTimeMs(safeStartMs)} — ${formatTimeMs(endMs)}"
-            val cleanLines = if (includeLyrics) lyricSnippet.map { it.trim() }.filter { it.isNotBlank() }.take(4) else emptyList()
+            val cleanLines = if (includeLyrics) {
+                lyricSnippet.map { it.trim() }.filter { it.isNotBlank() }.take(4)
+            } else emptyList()
 
             val coverBitmap = loadCoverBitmap(context, track, 520)
             val cardBitmap = renderCardBitmap(
@@ -133,25 +148,31 @@ object ShareCardGenerator {
                 timeRangeLabel = timeRangeLabel
             )
 
-            // Try producing MP4 (video/avc + AAC audio passthrough); fallback seamlessly to PNG.
             val mp4File = File(cacheDir, "symphonia_${template.id}_${System.currentTimeMillis()}.mp4")
             val audioTempFile = fetchAudioSourceFile(context, track, cacheDir)
             val muxedOk = try {
-                if (audioTempFile != null && hasAacAudioTrack(audioTempFile)) {
-                    encodeMp4WithAudio(
-                        cardBitmap = cardBitmap,
+                if (audioTempFile != null) {
+                    val clip = prepareAacAudioClip(
                         audioFile = audioTempFile,
-                        outputFile = mp4File,
                         startOffsetMs = safeStartMs,
                         clipDurationMs = template.clipDurationMs
                     )
+                    if (clip != null && clip.packets.size >= 20 && clip.durationUs >= 2_000_000L) {
+                        val wrote = encodeInterleavedMp4(
+                            cardBitmap = cardBitmap,
+                            audioClip = clip,
+                            outputFile = mp4File
+                        )
+                        wrote && verifyMp4HasVideoAndAudio(mp4File)
+                    } else {
+                        false
+                    }
                 } else {
                     false
                 }
             } catch (_: Throwable) {
                 false
             } finally {
-                // Only remove temporary downloads created inside share_cards
                 if (audioTempFile != null && audioTempFile.parentFile?.absolutePath == cacheDir.absolutePath) {
                     runCatching { audioTempFile.delete() }
                 }
@@ -195,16 +216,44 @@ object ShareCardGenerator {
         }
     }
 
+    /**
+     * Launch share intent directly to the chosen app or Story editor.
+     * For Instagram & Facebook, uses official ADD_TO_STORY intent first so the card
+     * opens directly inside Stories instead of DM-only share sheet.
+     */
     fun launchShareIntent(
         context: Context,
         result: ShareCardResult,
-        targetPackages: List<String> = emptyList()
+        targetPackages: List<String> = emptyList(),
+        storyAction: String? = null
     ) {
         val uri = FileProvider.getUriForFile(
             context,
             "${context.packageName}.fileprovider",
             result.file
         )
+
+        // 1) Try official Story intent first (Instagram / Facebook Stories)
+        if (!storyAction.isNullOrBlank()) {
+            for (pkg in targetPackages) {
+                try {
+                    context.grantUriPermission(pkg, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    val storyIntent = Intent(storyAction).apply {
+                        setDataAndType(uri, result.mimeType)
+                        setPackage(pkg)
+                        putExtra("source_application", context.packageName)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    context.startActivity(storyIntent)
+                    return
+                } catch (_: Throwable) {
+                    // Fallback to direct ACTION_SEND below
+                }
+            }
+        }
+
+        // 2) Standard ACTION_SEND directly to target app (WhatsApp, Telegram, IG DM, etc.)
         val baseIntent = Intent(Intent.ACTION_SEND).apply {
             type = result.mimeType
             putExtra(Intent.EXTRA_STREAM, uri)
@@ -214,13 +263,16 @@ object ShareCardGenerator {
         }
         for (pkg in targetPackages) {
             try {
+                context.grantUriPermission(pkg, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 val targeted = Intent(baseIntent).setPackage(pkg)
                 context.startActivity(targeted)
                 return
             } catch (_: Throwable) {
-                // App not installed or doesn't accept this mimeType; try next or chooser
+                // App not installed or rejects mimeType; try next
             }
         }
+
+        // 3) System share sheet fallback
         val chooser = Intent.createChooser(baseIntent, "Bagikan").apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
@@ -241,7 +293,7 @@ object ShareCardGenerator {
                 if (uriStr.startsWith("http")) {
                     val req = Request.Builder()
                         .url(uriStr)
-                        .header("User-Agent", "Symphonia/1.1")
+                        .header("User-Agent", "Symphonia/1.2")
                         .build()
                     httpClient.newCall(req).execute().use { resp ->
                         if (resp.isSuccessful) {
@@ -304,11 +356,11 @@ object ShareCardGenerator {
         if (uriStr.startsWith("http")) {
             return runCatching {
                 val tmp = File(cacheDir, "tmp_stream_${System.currentTimeMillis()}.m4a")
-                val ua = track.streamUserAgent ?: "Symphonia/1.1"
+                val ua = track.streamUserAgent ?: "Symphonia/1.2"
                 val req = Request.Builder()
                     .url(uriStr)
                     .header("User-Agent", ua)
-                    .header("Range", "bytes=0-2621439")
+                    .header("Range", "bytes=0-3145727")
                     .header("Accept", "*/*")
                     .build()
                 httpClient.newCall(req).execute().use { resp ->
@@ -318,7 +370,7 @@ object ShareCardGenerator {
                         FileOutputStream(tmp).use { output ->
                             val buf = ByteArray(16 * 1024)
                             var total = 0L
-                            while (total < 2_621_440L) {
+                            while (total < 3_145_728L) {
                                 val r = input.read(buf)
                                 if (r <= 0) break
                                 output.write(buf, 0, r)
@@ -333,132 +385,428 @@ object ShareCardGenerator {
         return null
     }
 
-    private fun hasAacAudioTrack(file: File): Boolean {
+    /**
+     * Prepares a guaranteed playable AAC-LC audio packet list for WhatsApp/Instagram/Telegram.
+     * 1) Fast path: clean AAC passthrough (with retry from 0s if fMP4 seekTo hits EOF).
+     * 2) Robust fallback: decode PCM via MediaCodec & re-encode clean AAC-LC (works for Opus/MP3/FLAC/fMP4).
+     */
+    private fun prepareAacAudioClip(
+        audioFile: File,
+        startOffsetMs: Long,
+        clipDurationMs: Long
+    ): PreparedAudioClip? {
+        val clipDurationUs = clipDurationMs * 1_000L
+        val requestedStartUs = startOffsetMs * 1_000L
+
+        // Try direct AAC passthrough at requested position first
+        extractAacPassthrough(audioFile, requestedStartUs, clipDurationUs)?.let { return it }
+        // Retry from beginning without seekTo (handles YouTube fMP4 files where seek returns 0 samples)
+        if (requestedStartUs > 0L) {
+            extractAacPassthrough(audioFile, 0L, clipDurationUs)?.let { return it }
+        }
+        // Fallback: decode any audio codec -> fresh standard AAC-LC with valid csd-0
+        transcodeClipToAacLc(audioFile, requestedStartUs, clipDurationUs)?.let { return it }
+        if (requestedStartUs > 0L) {
+            transcodeClipToAacLc(audioFile, 0L, clipDurationUs)?.let { return it }
+        }
+        return null
+    }
+
+    private fun extractAacPassthrough(
+        audioFile: File,
+        startUs: Long,
+        clipDurationUs: Long
+    ): PreparedAudioClip? {
         val extractor = MediaExtractor()
         return try {
-            extractor.setDataSource(file.absolutePath)
+            extractor.setDataSource(audioFile.absolutePath)
+            var trackIdx = -1
+            var srcFmt: MediaFormat? = null
             for (i in 0 until extractor.trackCount) {
-                val mime = extractor.getTrackFormat(i).getString(MediaFormat.KEY_MIME).orEmpty()
+                val fmt = extractor.getTrackFormat(i)
+                val mime = fmt.getString(MediaFormat.KEY_MIME).orEmpty()
                 if (mime.equals(MediaFormat.MIMETYPE_AUDIO_AAC, ignoreCase = true)) {
-                    return true
+                    trackIdx = i
+                    srcFmt = fmt
+                    break
                 }
             }
-            false
+            if (trackIdx < 0 || srcFmt == null) return null
+            if (!srcFmt.containsKey("csd-0")) return null
+            val sampleRate = if (srcFmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
+                srcFmt.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+            } else 44100
+            val channelCount = if (srcFmt.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
+                srcFmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+            } else 2
+
+            val totalDurUs = if (srcFmt.containsKey(MediaFormat.KEY_DURATION)) {
+                srcFmt.getLong(MediaFormat.KEY_DURATION)
+            } else 0L
+            val safeStartUs = when {
+                startUs <= 0L -> 0L
+                totalDurUs > clipDurationUs && startUs + clipDurationUs <= totalDurUs -> startUs
+                totalDurUs > clipDurationUs -> (totalDurUs - clipDurationUs).coerceAtLeast(0L)
+                else -> 0L
+            }
+
+            extractor.selectTrack(trackIdx)
+            if (safeStartUs > 0L) {
+                extractor.seekTo(safeStartUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+            }
+
+            val maxInput = if (srcFmt.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) {
+                srcFmt.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE).coerceIn(64 * 1024, 512 * 1024)
+            } else 256 * 1024
+            val readBuf = ByteBuffer.allocateDirect(maxInput)
+            val packets = mutableListOf<EncodedAudioPacket>()
+            var firstPts = -1L
+            var lastPts = 0L
+
+            while (true) {
+                readBuf.clear()
+                val sampleSize = extractor.readSampleData(readBuf, 0)
+                if (sampleSize < 0) break
+                if (sampleSize == 0) {
+                    extractor.advance()
+                    continue
+                }
+                val rawPts = extractor.sampleTime
+                if (rawPts < 0L) break
+                if (firstPts < 0L) firstPts = rawPts
+                val relPts = (rawPts - firstPts).coerceAtLeast(0L)
+                if (relPts > clipDurationUs) break
+                // Enforce strictly non-decreasing timestamps for WhatsApp/IG muxer compatibility
+                val monoPts = if (packets.isNotEmpty() && relPts <= lastPts) lastPts + 1_000L else relPts
+                lastPts = monoPts
+
+                val bytes = ByteArray(sampleSize)
+                readBuf.position(0)
+                readBuf.limit(sampleSize)
+                readBuf.get(bytes)
+
+                val flags = if ((extractor.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC) != 0) {
+                    MediaCodec.BUFFER_FLAG_KEY_FRAME
+                } else 0
+                packets.add(EncodedAudioPacket(bytes, monoPts, flags))
+                extractor.advance()
+            }
+
+            if (packets.size < 20 || lastPts < 2_000_000L) return null
+
+            // Build a clean AAC MediaFormat carrying only essential MP4 keys + csd-0
+            val cleanFmt = MediaFormat.createAudioFormat(
+                MediaFormat.MIMETYPE_AUDIO_AAC,
+                sampleRate,
+                channelCount
+            )
+            val csd0 = srcFmt.getByteBuffer("csd-0")
+            if (csd0 != null) {
+                val csdCopy = ByteArray(csd0.remaining())
+                val dup = csd0.duplicate()
+                dup.get(csdCopy)
+                cleanFmt.setByteBuffer("csd-0", ByteBuffer.wrap(csdCopy))
+            }
+            if (srcFmt.containsKey(MediaFormat.KEY_AAC_PROFILE)) {
+                cleanFmt.setInteger(MediaFormat.KEY_AAC_PROFILE, srcFmt.getInteger(MediaFormat.KEY_AAC_PROFILE))
+            } else {
+                cleanFmt.setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
+            }
+            PreparedAudioClip(cleanFmt, packets, lastPts)
         } catch (_: Throwable) {
-            false
+            null
         } finally {
             runCatching { extractor.release() }
         }
     }
 
-    private fun encodeMp4WithAudio(
-        cardBitmap: Bitmap,
+    /**
+     * Decodes any Android-supported audio file (AAC/fMP4, Opus, MP3, FLAC, WAV) into PCM
+     * and encodes a clean standard AAC-LC stream guaranteed to play with sound on WhatsApp & Instagram.
+     */
+    private fun transcodeClipToAacLc(
         audioFile: File,
-        outputFile: File,
-        startOffsetMs: Long,
-        clipDurationMs: Long
+        startUs: Long,
+        clipDurationUs: Long
+    ): PreparedAudioClip? {
+        val extractor = MediaExtractor()
+        var decoder: MediaCodec? = null
+        var encoder: MediaCodec? = null
+        return try {
+            extractor.setDataSource(audioFile.absolutePath)
+            var trackIdx = -1
+            var srcFmt: MediaFormat? = null
+            for (i in 0 until extractor.trackCount) {
+                val fmt = extractor.getTrackFormat(i)
+                val mime = fmt.getString(MediaFormat.KEY_MIME).orEmpty()
+                if (mime.startsWith("audio/")) {
+                    trackIdx = i
+                    srcFmt = fmt
+                    break
+                }
+            }
+            if (trackIdx < 0 || srcFmt == null) return null
+            val srcMime = srcFmt.getString(MediaFormat.KEY_MIME) ?: return null
+            val sampleRate = if (srcFmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
+                srcFmt.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+            } else 44100
+            val channelCount = if (srcFmt.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
+                srcFmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceIn(1, 2)
+            } else 2
+            val totalDurUs = if (srcFmt.containsKey(MediaFormat.KEY_DURATION)) {
+                srcFmt.getLong(MediaFormat.KEY_DURATION)
+            } else 0L
+            val safeStartUs = when {
+                startUs <= 0L -> 0L
+                totalDurUs > clipDurationUs && startUs + clipDurationUs <= totalDurUs -> startUs
+                totalDurUs > clipDurationUs -> (totalDurUs - clipDurationUs).coerceAtLeast(0L)
+                else -> 0L
+            }
+
+            extractor.selectTrack(trackIdx)
+            if (safeStartUs > 0L) {
+                extractor.seekTo(safeStartUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+            }
+
+            decoder = MediaCodec.createDecoderByType(srcMime)
+            decoder.configure(srcFmt, null, null, 0)
+            decoder.start()
+
+            val encFmt = MediaFormat.createAudioFormat(
+                MediaFormat.MIMETYPE_AUDIO_AAC,
+                sampleRate,
+                channelCount
+            ).apply {
+                setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
+                setInteger(MediaFormat.KEY_BIT_RATE, 128_000)
+                setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 64 * 1024)
+            }
+            encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
+            encoder.configure(encFmt, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            encoder.start()
+
+            val decInfo = MediaCodec.BufferInfo()
+            val encInfo = MediaCodec.BufferInfo()
+            val packets = mutableListOf<EncodedAudioPacket>()
+            var outFormat: MediaFormat? = null
+            var inputDone = false
+            var decodeDone = false
+            var encodeDone = false
+            var firstDecodedPts = -1L
+            var lastEncodedPts = 0L
+            var safetySteps = 0
+
+            val maxSteps = 20_000
+            while (!encodeDone && safetySteps++ < maxSteps) {
+                // Feed extractor -> decoder
+                if (!inputDone) {
+                    val inIdx = decoder.dequeueInputBuffer(5_000L)
+                    if (inIdx >= 0) {
+                        val inBuf = decoder.getInputBuffer(inIdx)
+                        if (inBuf != null) {
+                            inBuf.clear()
+                            val sz = extractor.readSampleData(inBuf, 0)
+                            if (sz < 0) {
+                                decoder.queueInputBuffer(inIdx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                                inputDone = true
+                            } else {
+                                val pts = extractor.sampleTime.coerceAtLeast(0L)
+                                decoder.queueInputBuffer(inIdx, 0, sz, pts, 0)
+                                extractor.advance()
+                            }
+                        }
+                    }
+                }
+
+                // Drain decoder -> feed encoder
+                if (!decodeDone) {
+                    val outIdx = decoder.dequeueOutputBuffer(decInfo, 5_000L)
+                    if (outIdx >= 0) {
+                        val pcmBuf = decoder.getOutputBuffer(outIdx)
+                        val isEos = (decInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
+                        if (pcmBuf != null && decInfo.size > 0) {
+                            if (firstDecodedPts < 0L) firstDecodedPts = decInfo.presentationTimeUs
+                            val relPts = (decInfo.presentationTimeUs - firstDecodedPts).coerceAtLeast(0L)
+                            if (relPts <= clipDurationUs) {
+                                pcmBuf.position(decInfo.offset)
+                                pcmBuf.limit(decInfo.offset + decInfo.size)
+                                var remaining = pcmBuf.remaining()
+                                var offsetPts = relPts
+                                while (remaining > 0) {
+                                    val encInIdx = encoder.dequeueInputBuffer(10_000L)
+                                    if (encInIdx < 0) break
+                                    val encInBuf = encoder.getInputBuffer(encInIdx) ?: break
+                                    encInBuf.clear()
+                                    val chunk = minOf(remaining, encInBuf.remaining())
+                                    val oldLimit = pcmBuf.limit()
+                                    pcmBuf.limit(pcmBuf.position() + chunk)
+                                    encInBuf.put(pcmBuf)
+                                    pcmBuf.limit(oldLimit)
+                                    encoder.queueInputBuffer(encInIdx, 0, chunk, offsetPts, 0)
+                                    remaining -= chunk
+                                    offsetPts += (chunk.toLong() * 1_000_000L) / (sampleRate * channelCount * 2L).coerceAtLeast(1L)
+                                }
+                            } else {
+                                decodeDone = true
+                            }
+                        }
+                        decoder.releaseOutputBuffer(outIdx, false)
+                        if (isEos || decodeDone) {
+                            decodeDone = true
+                            val eosIdx = encoder.dequeueInputBuffer(10_000L)
+                            if (eosIdx >= 0) {
+                                encoder.queueInputBuffer(eosIdx, 0, 0, lastEncodedPts, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                            }
+                        }
+                    }
+                }
+
+                // Drain encoder -> collect clean AAC-LC packets
+                val encOutIdx = encoder.dequeueOutputBuffer(encInfo, if (decodeDone) 10_000L else 2_000L)
+                when {
+                    encOutIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                        outFormat = encoder.outputFormat
+                    }
+                    encOutIdx >= 0 -> {
+                        val encBuf = encoder.getOutputBuffer(encOutIdx)
+                        if (encBuf != null && encInfo.size > 0 &&
+                            (encInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0
+                        ) {
+                            val bytes = ByteArray(encInfo.size)
+                            encBuf.position(encInfo.offset)
+                            encBuf.limit(encInfo.offset + encInfo.size)
+                            encBuf.get(bytes)
+                            val pts = if (packets.isNotEmpty() && encInfo.presentationTimeUs <= lastEncodedPts) {
+                                lastEncodedPts + 1_000L
+                            } else {
+                                encInfo.presentationTimeUs.coerceAtLeast(0L)
+                            }
+                            lastEncodedPts = pts
+                            val flags = if ((encInfo.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0) {
+                                MediaCodec.BUFFER_FLAG_KEY_FRAME
+                            } else 0
+                            packets.add(EncodedAudioPacket(bytes, pts, flags))
+                        }
+                        encoder.releaseOutputBuffer(encOutIdx, false)
+                        if ((encInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                            encodeDone = true
+                        }
+                    }
+                }
+            }
+
+            val finalFmt = outFormat ?: return null
+            if (packets.size < 20 || lastEncodedPts < 2_000_000L) return null
+            PreparedAudioClip(finalFmt, packets, lastEncodedPts)
+        } catch (_: Throwable) {
+            null
+        } finally {
+            runCatching { decoder?.stop() }
+            runCatching { decoder?.release() }
+            runCatching { encoder?.stop() }
+            runCatching { encoder?.release() }
+            runCatching { extractor.release() }
+        }
+    }
+
+    /**
+     * Writes a strictly interleaved H.264 + AAC-LC MP4 so WhatsApp Status, Instagram Story,
+     * Telegram, and Facebook always detect and play the audio track with sound ON.
+     */
+    private fun encodeInterleavedMp4(
+        cardBitmap: Bitmap,
+        audioClip: PreparedAudioClip,
+        outputFile: File
     ): Boolean {
         val width = cardBitmap.width
         val height = cardBitmap.height
-        val fps = 10
-        val clipDurationUs = clipDurationMs * 1_000L
+        val fps = 15
+        val frameDurationUs = 1_000_000L / fps
+        val effectiveDurationUs = audioClip.durationUs.coerceIn(3_000_000L, 30_500_000L)
+        val totalFrames = ((effectiveDurationUs / 1_000_000.0) * fps).toInt().coerceIn(45, 460)
 
         val videoFormat = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-            setInteger(MediaFormat.KEY_BIT_RATE, 900_000)
+            setInteger(MediaFormat.KEY_BIT_RATE, 1_000_000)
             setInteger(MediaFormat.KEY_FRAME_RATE, fps)
-            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
+            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
         }
 
-        val audioExtractor = MediaExtractor()
         var videoEncoder: MediaCodec? = null
         var muxer: MediaMuxer? = null
         var muxerStarted = false
 
-        try {
-            audioExtractor.setDataSource(audioFile.absolutePath)
-            var audioTrackIdx = -1
-            var audioFormat: MediaFormat? = null
-            for (i in 0 until audioExtractor.trackCount) {
-                val fmt = audioExtractor.getTrackFormat(i)
-                val mime = fmt.getString(MediaFormat.KEY_MIME).orEmpty()
-                if (mime.equals(MediaFormat.MIMETYPE_AUDIO_AAC, ignoreCase = true)) {
-                    audioTrackIdx = i
-                    audioFormat = fmt
-                    break
-                }
-            }
-            if (audioTrackIdx < 0 || audioFormat == null) return false
-
-            val audioDurationUs = if (audioFormat.containsKey(MediaFormat.KEY_DURATION)) {
-                audioFormat.getLong(MediaFormat.KEY_DURATION)
-            } else 0L
-            val requestedStartUs = startOffsetMs * 1_000L
-            val safeStartUs = when {
-                audioDurationUs <= 0L -> 0L
-                requestedStartUs + clipDurationUs <= audioDurationUs -> requestedStartUs
-                audioDurationUs > clipDurationUs -> (audioDurationUs - clipDurationUs).coerceAtLeast(0L)
-                else -> 0L
-            }
-            val effectiveDurationUs = if (audioDurationUs > 0L) {
-                minOf(clipDurationUs, (audioDurationUs - safeStartUs).coerceAtLeast(3_000_000L))
-            } else {
-                clipDurationUs
-            }
-
-            audioExtractor.selectTrack(audioTrackIdx)
-            if (safeStartUs > 0L) {
-                audioExtractor.seekTo(safeStartUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
-            }
-
+        return try {
             videoEncoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
             videoEncoder.configure(videoFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
             val inputSurface = videoEncoder.createInputSurface()
             videoEncoder.start()
 
             muxer = MediaMuxer(outputFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-            val bufferInfo = MediaCodec.BufferInfo()
+            val videoInfo = MediaCodec.BufferInfo()
+            val audioInfo = MediaCodec.BufferInfo()
+            val audioReusableBuf = ByteBuffer.allocateDirect(
+                (audioClip.packets.maxOfOrNull { it.data.size } ?: 4096).coerceAtLeast(8192)
+            )
             var videoMuxIdx = -1
             var audioMuxIdx = -1
-            val totalFrames = ((effectiveDurationUs / 1_000_000.0) * fps).toInt().coerceIn(30, 320)
-            val frameDurationUs = 1_000_000L / fps
             var emittedVideoFrames = 0
+            var audioIdx = 0
+
+            fun writeAudioUpTo(limitPtsUs: Long) {
+                if (!muxerStarted || audioMuxIdx < 0) return
+                while (audioIdx < audioClip.packets.size) {
+                    val pkt = audioClip.packets[audioIdx]
+                    if (pkt.ptsUs > limitPtsUs) break
+                    audioReusableBuf.clear()
+                    audioReusableBuf.put(pkt.data)
+                    audioReusableBuf.flip()
+                    audioInfo.offset = 0
+                    audioInfo.size = pkt.data.size
+                    audioInfo.presentationTimeUs = pkt.ptsUs
+                    audioInfo.flags = pkt.flags
+                    muxer.writeSampleData(audioMuxIdx, audioReusableBuf, audioInfo)
+                    audioIdx++
+                }
+            }
 
             fun drainVideo(endOfStream: Boolean) {
                 if (endOfStream) {
                     runCatching { videoEncoder.signalEndOfInputStream() }
                 }
                 while (true) {
-                    val outIdx = videoEncoder.dequeueOutputBuffer(bufferInfo, if (endOfStream) 10_000L else 2_000L)
+                    val outIdx = videoEncoder.dequeueOutputBuffer(videoInfo, if (endOfStream) 10_000L else 2_000L)
                     when {
                         outIdx == MediaCodec.INFO_TRY_AGAIN_LATER -> if (!endOfStream) break
                         outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
                             if (!muxerStarted) {
                                 videoMuxIdx = muxer.addTrack(videoEncoder.outputFormat)
-                                audioMuxIdx = muxer.addTrack(audioFormat)
+                                audioMuxIdx = muxer.addTrack(audioClip.format)
                                 muxer.start()
                                 muxerStarted = true
                             }
                         }
                         outIdx >= 0 -> {
                             val encoded = videoEncoder.getOutputBuffer(outIdx)
-                            if (encoded != null && bufferInfo.size > 0 && muxerStarted) {
-                                if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
-                                    encoded.position(bufferInfo.offset)
-                                    encoded.limit(bufferInfo.offset + bufferInfo.size)
-                                    bufferInfo.presentationTimeUs = emittedVideoFrames * frameDurationUs
-                                    muxer.writeSampleData(videoMuxIdx, encoded, bufferInfo)
+                            if (encoded != null && videoInfo.size > 0 && muxerStarted) {
+                                if ((videoInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
+                                    val vPts = emittedVideoFrames * frameDurationUs
+                                    encoded.position(videoInfo.offset)
+                                    encoded.limit(videoInfo.offset + videoInfo.size)
+                                    videoInfo.presentationTimeUs = vPts
+                                    muxer.writeSampleData(videoMuxIdx, encoded, videoInfo)
                                     emittedVideoFrames++
+                                    // Keep audio tightly interleaved with video timestamps
+                                    writeAudioUpTo(vPts + frameDurationUs)
                                 }
                             }
                             videoEncoder.releaseOutputBuffer(outIdx, false)
-                            if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) break
+                            if ((videoInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) break
                         }
                     }
                 }
             }
 
-            // Render static Soft Matte Atelier card frames to the encoder surface
             val srcRect = Rect(0, 0, width, height)
             val dstRect = Rect(0, 0, width, height)
             for (f in 0 until totalFrames) {
@@ -473,36 +821,38 @@ object ShareCardGenerator {
             drainVideo(true)
             inputSurface.release()
 
-            if (!muxerStarted || audioMuxIdx < 0) return false
-
-            // Passthrough AAC audio clip with rebased timestamps starting at 0
-            val audioBuf = ByteBuffer.allocate(128 * 1024)
-            val audioInfo = MediaCodec.BufferInfo()
-            var firstSampleUs = -1L
-            while (true) {
-                val sampleSize = audioExtractor.readSampleData(audioBuf, 0)
-                if (sampleSize < 0) break
-                val sampleTimeUs = audioExtractor.sampleTime
-                if (sampleTimeUs < 0L) break
-                if (firstSampleUs < 0L) firstSampleUs = sampleTimeUs
-                val relPts = (sampleTimeUs - firstSampleUs).coerceAtLeast(0L)
-                if (relPts > effectiveDurationUs) break
-                audioInfo.offset = 0
-                audioInfo.size = sampleSize
-                audioInfo.presentationTimeUs = relPts
-                audioInfo.flags = audioExtractor.sampleFlags
-                muxer.writeSampleData(audioMuxIdx, audioBuf, audioInfo)
-                audioExtractor.advance()
+            // Flush any remaining audio packets within the video duration
+            if (muxerStarted) {
+                writeAudioUpTo(effectiveDurationUs + frameDurationUs)
             }
-            return outputFile.exists() && outputFile.length() > 8_192L
+            muxerStarted && audioIdx >= 20 && outputFile.exists() && outputFile.length() > 8_192L
         } finally {
             runCatching { videoEncoder?.stop() }
             runCatching { videoEncoder?.release() }
-            runCatching { audioExtractor.release() }
             if (muxerStarted) {
                 runCatching { muxer?.stop() }
             }
             runCatching { muxer?.release() }
+        }
+    }
+
+    /** Sanity-checks that the generated MP4 contains BOTH a video track and an audio track. */
+    private fun verifyMp4HasVideoAndAudio(file: File): Boolean {
+        val extractor = MediaExtractor()
+        return try {
+            extractor.setDataSource(file.absolutePath)
+            var hasVideo = false
+            var hasAudio = false
+            for (i in 0 until extractor.trackCount) {
+                val mime = extractor.getTrackFormat(i).getString(MediaFormat.KEY_MIME).orEmpty()
+                if (mime.startsWith("video/")) hasVideo = true
+                if (mime.startsWith("audio/")) hasAudio = true
+            }
+            hasVideo && hasAudio
+        } catch (_: Throwable) {
+            false
+        } finally {
+            runCatching { extractor.release() }
         }
     }
 
@@ -528,10 +878,8 @@ object ShareCardGenerator {
     private fun drawBrandHeader(c: Canvas, w: Float, pad: Float, y: Float, pillText: String) {
         val badgeSize = 48f
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        // Velvet rounded square logo mark
         p.color = VELVET
         c.drawRoundRect(RectF(pad, y, pad + badgeSize, y + badgeSize), 14f, 14f, p)
-        // Simple waveform bars inside mark
         p.color = Color.parseColor("#FDFBF7")
         p.strokeCap = Paint.Cap.ROUND
         p.strokeWidth = 4f
@@ -543,13 +891,11 @@ object ShareCardGenerator {
             c.drawLine(bx, cy - bh / 2f, bx, cy + bh / 2f, p)
         }
 
-        // Brand title
         p.color = INK
         p.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         p.textSize = 27f
         c.drawText("Symphonia", pad + badgeSize + 14f, y + 33f, p)
 
-        // Top-right badge pill
         p.textSize = 18f
         p.typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
         val tw = p.measureText(pillText)
@@ -665,7 +1011,6 @@ object ShareCardGenerator {
         val pad = 48f
         drawBrandHeader(c, w.toFloat(), pad, 56f, "AUDIO · 30s")
 
-        // Cream framed album cover
         val frameSize = w - pad * 2f
         val frameTop = 148f
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = CREAM }
@@ -680,7 +1025,6 @@ object ShareCardGenerator {
         )
 
         var cursorY = frameTop + frameSize + 36f
-        // Quote card if lyrics available
         val quote = lyricLines.take(2).joinToString(" ").ifBlank {
             "${track.album.takeIf { it.isNotBlank() && !it.contains("youtube", true) } ?: "Koleksi Symphonia"} · ${track.bitDepth}-bit / ${track.sampleRateHz / 1000} kHz"
         }
@@ -700,16 +1044,13 @@ object ShareCardGenerator {
         )
         cursorY = quoteRect.bottom + 42f
 
-        // Track title + artist
         cursorY = drawWrappedText(c, track.title, pad, cursorY, (w - pad * 2f).toInt(), 42f, INK, bold = true, maxLines = 1)
         val albumClean = track.album.takeIf { it.isNotBlank() && !it.contains("youtube", true) }
         val meta = listOfNotNull(track.artist, albumClean).joinToString(" · ")
         cursorY = drawWrappedText(c, meta, pad, cursorY + 6f, (w - pad * 2f).toInt(), 24f, TAUPE, bold = false, maxLines = 1)
 
-        // Waveform
         drawWaveform(c, pad, w - pad, cursorY + 54f, track.title.hashCode(), 0.45f)
 
-        // Footer row
         val fp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = TAUPE
             typeface = Typeface.create(Typeface.MONOSPACE, Typeface.NORMAL)
@@ -739,12 +1080,10 @@ object ShareCardGenerator {
         val pad = 48f
         drawBrandHeader(c, w.toFloat(), pad, 44f, "MP4 · 20s")
 
-        // Left square cover
         val covSize = 270f
         val covTop = 160f
         drawCoverOrFallback(c, RectF(pad, covTop, pad + covSize, covTop + covSize), 30f, cover, track.title)
 
-        // Right metadata block
         val rightX = pad + covSize + 36f
         val rightW = (w - pad - rightX).toInt()
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = PEACH }
@@ -760,7 +1099,6 @@ object ShareCardGenerator {
         val spec = "${track.bitDepth}-BIT · ${track.sampleRateHz / 1000} kHz · ${track.codec}"
         drawWrappedText(c, spec, rightX, ty + 14f, rightW, 18f, CLAY, bold = true, maxLines = 1)
 
-        // Bottom cream audio player bar
         val barTop = h - 196f
         val barRect = RectF(pad, barTop, w - pad, h - 48f)
         p.color = CREAM
@@ -771,7 +1109,6 @@ object ShareCardGenerator {
         c.drawRoundRect(barRect, 30f, 30f, p)
         p.style = Paint.Style.FILL
 
-        // Velvet play/pause circle
         val btnCx = barRect.left + 58f
         val btnCy = barRect.top + 56f
         p.color = VELVET
@@ -843,10 +1180,8 @@ object ShareCardGenerator {
             ) + 18f
         }
 
-        // Waveform above mini card
         drawWaveform(c, pad, w - pad, h - 224f, track.title.hashCode(), 0.52f)
 
-        // Bottom mini track card
         val cardTop = h - 172f
         val cardRect = RectF(pad, cardTop, w - pad, h - 48f)
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(242, 253, 251, 247) }
@@ -856,7 +1191,6 @@ object ShareCardGenerator {
         drawWrappedText(c, track.title, cardRect.left + 124f, cardRect.top + 28f, (cardRect.width() - 280f).toInt(), 28f, INK, bold = true, maxLines = 1)
         drawWrappedText(c, "${track.artist} · $timeRangeLabel", cardRect.left + 124f, cardRect.top + 66f, (cardRect.width() - 280f).toInt(), 19f, TAUPE, bold = false, maxLines = 1)
 
-        // AUDIO ON badge
         val badgeW = 122f
         val badgeRect = RectF(cardRect.right - badgeW - 22f, cardRect.centerY() - 20f, cardRect.right - 22f, cardRect.centerY() + 20f)
         p.color = LAVENDER

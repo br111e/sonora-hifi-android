@@ -618,9 +618,9 @@ fun NowPlayingScreen(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        // Minimal Icon-Only Share Sheet (WA, IG, TG, FB, More)
+        // Minimal Icon-Only Share Sheet (WA, IG Story, TG, FB Story, More)
         if (showShareDialog) {
-            val triggerShare: (String, List<String>) -> Unit = { targetId, packages ->
+            val triggerShare: (String, List<String>, String?) -> Unit = { targetId, packages, storyAction ->
                 if (!isGeneratingShare) {
                     isGeneratingShare = true
                     generatingTargetId = targetId
@@ -641,9 +641,10 @@ fun NowPlayingScreen(
                         res.onSuccess { card ->
                             showShareDialog = false
                             onStatusMessage(
-                                if (card.isVideo) "Siap dibagikan" else "Gambar siap dibagikan"
+                                if (card.isVideo) "Video + suara siap dibagikan"
+                                else "Gambar siap dibagikan (audio tidak tersedia)"
                             )
-                            ShareCardGenerator.launchShareIntent(ctx, card, packages)
+                            ShareCardGenerator.launchShareIntent(ctx, card, packages, storyAction)
                         }.onFailure {
                             onStatusMessage("Gagal menyiapkan file")
                         }
@@ -671,7 +672,7 @@ fun NowPlayingScreen(
                             .background(SonoraColors.LineWarm)
                     )
 
-                    // Pure icon row: WhatsApp, Instagram, Telegram, Facebook, More
+                    // Pure icon row: WhatsApp, Instagram Story, Telegram, Facebook Story, More
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -682,17 +683,23 @@ fun NowPlayingScreen(
                             contentDescription = "WhatsApp",
                             busy = generatingTargetId == "wa",
                             enabled = !isGeneratingShare,
-                            onClick = { triggerShare("wa", listOf("com.whatsapp", "com.whatsapp.w4b")) }
+                            onClick = { triggerShare("wa", listOf("com.whatsapp", "com.whatsapp.w4b"), null) }
                         ) {
                             WhatsAppGlyph(color = SonoraColors.SageInk)
                         }
 
                         ShareBrandIconCircle(
                             bg = SonoraColors.RoseBg,
-                            contentDescription = "Instagram",
+                            contentDescription = "Instagram Story",
                             busy = generatingTargetId == "ig",
                             enabled = !isGeneratingShare,
-                            onClick = { triggerShare("ig", listOf("com.instagram.android")) }
+                            onClick = {
+                                triggerShare(
+                                    "ig",
+                                    listOf("com.instagram.android"),
+                                    "com.instagram.share.ADD_TO_STORY"
+                                )
+                            }
                         ) {
                             InstagramGlyph(color = SonoraColors.RoseInk)
                         }
@@ -702,17 +709,23 @@ fun NowPlayingScreen(
                             contentDescription = "Telegram",
                             busy = generatingTargetId == "tg",
                             enabled = !isGeneratingShare,
-                            onClick = { triggerShare("tg", listOf("org.telegram.messenger", "org.telegram.plus")) }
+                            onClick = { triggerShare("tg", listOf("org.telegram.messenger", "org.telegram.plus"), null) }
                         ) {
                             TelegramGlyph(color = SonoraColors.SkyInk)
                         }
 
                         ShareBrandIconCircle(
                             bg = SonoraColors.LavenderBg,
-                            contentDescription = "Facebook",
+                            contentDescription = "Facebook Story",
                             busy = generatingTargetId == "fb",
                             enabled = !isGeneratingShare,
-                            onClick = { triggerShare("fb", listOf("com.facebook.katana", "com.facebook.orca")) }
+                            onClick = {
+                                triggerShare(
+                                    "fb",
+                                    listOf("com.facebook.katana", "com.facebook.orca"),
+                                    "com.facebook.stories.ADD_TO_STORY"
+                                )
+                            }
                         ) {
                             FacebookGlyph(color = SonoraColors.LavenderInk)
                         }
@@ -722,7 +735,7 @@ fun NowPlayingScreen(
                             contentDescription = "Lainnya",
                             busy = generatingTargetId == "more",
                             enabled = !isGeneratingShare,
-                            onClick = { triggerShare("more", emptyList()) }
+                            onClick = { triggerShare("more", emptyList(), null) }
                         ) {
                             Icon(
                                 Icons.Rounded.MoreHoriz,
