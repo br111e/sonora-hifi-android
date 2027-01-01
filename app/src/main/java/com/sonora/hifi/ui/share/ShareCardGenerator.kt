@@ -140,13 +140,24 @@ object ShareCardGenerator {
             } else emptyList()
 
             val coverBitmap = loadCoverBitmap(context, track, 520)
+            val logoBitmap = runCatching {
+                val opts = BitmapFactory.Options().apply {
+                    inSampleSize = 4
+                    inPreferredConfig = Bitmap.Config.RGB_565
+                }
+                BitmapFactory.decodeResource(context.resources, com.sonora.hifi.R.drawable.sonora_brand_logo, opts)
+            }.getOrNull()
             val cardBitmap = renderCardBitmap(
                 template = template,
                 track = track,
                 cover = coverBitmap,
+                logo = logoBitmap,
                 lyricLines = cleanLines,
                 timeRangeLabel = timeRangeLabel
             )
+            if (logoBitmap != null && !logoBitmap.isRecycled) {
+                runCatching { logoBitmap.recycle() }
+            }
 
             val mp4File = File(cacheDir, "symphonia_${template.id}_${System.currentTimeMillis()}.mp4")
             val audioTempFile = fetchAudioSourceFile(context, track, cacheDir)
@@ -860,6 +871,7 @@ object ShareCardGenerator {
         template: ShareCardTemplate,
         track: Track,
         cover: Bitmap?,
+        logo: Bitmap?,
         lyricLines: List<String>,
         timeRangeLabel: String
     ): Bitmap {
@@ -868,27 +880,31 @@ object ShareCardGenerator {
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         when (template) {
-            ShareCardTemplate.STORY_9_16 -> drawStoryCard(c, w, h, track, cover, lyricLines, timeRangeLabel)
-            ShareCardTemplate.SQUARE_1_1 -> drawSquareCard(c, w, h, track, cover, timeRangeLabel)
-            ShareCardTemplate.LYRIC_4_5 -> drawLyricCard(c, w, h, track, cover, lyricLines, timeRangeLabel)
+            ShareCardTemplate.STORY_9_16 -> drawStoryCard(c, w, h, track, cover, logo, lyricLines, timeRangeLabel)
+            ShareCardTemplate.SQUARE_1_1 -> drawSquareCard(c, w, h, track, cover, logo, timeRangeLabel)
+            ShareCardTemplate.LYRIC_4_5 -> drawLyricCard(c, w, h, track, cover, logo, lyricLines, timeRangeLabel)
         }
         return bmp
     }
 
-    private fun drawBrandHeader(c: Canvas, w: Float, pad: Float, y: Float, pillText: String) {
+    private fun drawBrandHeader(c: Canvas, w: Float, pad: Float, y: Float, pillText: String, logo: Bitmap?) {
         val badgeSize = 48f
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        p.color = VELVET
-        c.drawRoundRect(RectF(pad, y, pad + badgeSize, y + badgeSize), 14f, 14f, p)
-        p.color = Color.parseColor("#FDFBF7")
-        p.strokeCap = Paint.Cap.ROUND
-        p.strokeWidth = 4f
-        val barHeights = floatArrayOf(10f, 20f, 14f, 24f, 12f)
-        val barStart = pad + 11f
-        val cy = y + badgeSize / 2f
-        barHeights.forEachIndexed { idx, bh ->
-            val bx = barStart + idx * 6.5f
-            c.drawLine(bx, cy - bh / 2f, bx, cy + bh / 2f, p)
+        val badgeRect = RectF(pad, y, pad + badgeSize, y + badgeSize)
+        if (logo != null && !logo.isRecycled) {
+            val clipPath = Path().apply { addRoundRect(badgeRect, 14f, 14f, Path.Direction.CW) }
+            c.save()
+            c.clipPath(clipPath)
+            c.drawBitmap(logo, null, badgeRect, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
+            c.restore()
+            p.style = Paint.Style.STROKE
+            p.strokeWidth = 1.5f
+            p.color = LINE
+            c.drawRoundRect(badgeRect, 14f, 14f, p)
+            p.style = Paint.Style.FILL
+        } else {
+            p.color = VELVET
+            c.drawRoundRect(badgeRect, 14f, 14f, p)
         }
 
         p.color = INK
@@ -996,6 +1012,7 @@ object ShareCardGenerator {
         h: Int,
         track: Track,
         cover: Bitmap?,
+        logo: Bitmap?,
         lyricLines: List<String>,
         timeRangeLabel: String
     ) {
@@ -1009,7 +1026,7 @@ object ShareCardGenerator {
         c.drawCircle(80f, h - 180f, 200f, dec)
 
         val pad = 48f
-        drawBrandHeader(c, w.toFloat(), pad, 56f, "AUDIO · 30s")
+        drawBrandHeader(c, w.toFloat(), pad, 56f, "AUDIO · 30s", logo)
 
         val frameSize = w - pad * 2f
         val frameTop = 148f
@@ -1067,6 +1084,7 @@ object ShareCardGenerator {
         h: Int,
         track: Track,
         cover: Bitmap?,
+        logo: Bitmap?,
         timeRangeLabel: String
     ) {
         val bg = Paint().apply {
@@ -1078,7 +1096,7 @@ object ShareCardGenerator {
         c.drawCircle(w - 50f, 70f, 180f, dec)
 
         val pad = 48f
-        drawBrandHeader(c, w.toFloat(), pad, 44f, "MP4 · 20s")
+        drawBrandHeader(c, w.toFloat(), pad, 44f, "MP4 · 20s", logo)
 
         val covSize = 270f
         val covTop = 160f
@@ -1135,6 +1153,7 @@ object ShareCardGenerator {
         h: Int,
         track: Track,
         cover: Bitmap?,
+        logo: Bitmap?,
         lyricLines: List<String>,
         timeRangeLabel: String
     ) {
@@ -1147,7 +1166,7 @@ object ShareCardGenerator {
         c.drawCircle(w - 30f, h - 160f, 210f, dec)
 
         val pad = 48f
-        drawBrandHeader(c, w.toFloat(), pad, 48f, "KLIP · 15s")
+        drawBrandHeader(c, w.toFloat(), pad, 48f, "KLIP · 15s", logo)
 
         val qp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = CLAY

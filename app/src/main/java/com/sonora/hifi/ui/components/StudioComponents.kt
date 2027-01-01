@@ -174,39 +174,24 @@ internal object CoverMemory {
     }
 }
 
-/** Minimal geometric Symphonia waveform badge matching the approved Soft Matte Atelier mark. */
+/** Symphonia Linen S vinyl-groove brand mark matching the launcher icon. */
 @Composable
 fun SymphoniaBrandMark(
     size: Dp = 32.dp,
-    containerColor: Color = SonoraColors.VelvetInk,
-    barColor: Color = SonoraColors.CardCream,
+    containerColor: Color = SonoraColors.CardCream,
+    barColor: Color = SonoraColors.DeepInk,
     modifier: Modifier = Modifier
 ) {
-    Box(
+    val shape = RoundedCornerShape(size * 0.30f)
+    Image(
+        painter = painterResource(id = R.drawable.sonora_brand_logo),
+        contentDescription = "Symphonia",
+        contentScale = ContentScale.Crop,
         modifier = modifier
             .size(size)
-            .clip(RoundedCornerShape(size * 0.32f))
-            .background(containerColor),
-        contentAlignment = Alignment.Center
-    ) {
-        Canvas(modifier = Modifier.size(size * 0.56f)) {
-            val heights = floatArrayOf(0.42f, 0.85f, 0.56f, 0.96f, 0.48f)
-            val step = this.size.width / heights.size
-            val stroke = (step * 0.46f).coerceAtLeast(1.8.dp.toPx())
-            val cy = this.size.height * 0.5f
-            heights.forEachIndexed { idx, frac ->
-                val x = idx * step + step * 0.5f
-                val half = this.size.height * frac * 0.46f
-                drawLine(
-                    color = barColor,
-                    start = Offset(x, cy - half),
-                    end = Offset(x, cy + half),
-                    strokeWidth = stroke,
-                    cap = androidx.compose.ui.graphics.StrokeCap.Round
-                )
-            }
-        }
-    }
+            .clip(shape)
+            .border(1.dp, SonoraColors.LineWarm, shape)
+    )
 }
 
 @Composable
