@@ -1,4 +1,4 @@
-# Sonora Hi-Fi
+# Symphonia
 
 Native Android music player built with Kotlin, Jetpack Compose, and AndroidX Media3 (ExoPlayer) featuring a fluid Spotify-inspired interface, ad-free streaming, offline downloads, 10-band parametric EQ, and Apple/Car hardware detection.
 
