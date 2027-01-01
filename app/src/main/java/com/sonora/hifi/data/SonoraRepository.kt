@@ -115,6 +115,8 @@ class SonoraRepository(private val context: Context) {
     val streamQuality: StateFlow<String> = _streamQuality.asStateFlow()
     private val _downloadWifiOnly = MutableStateFlow(persisted.downloadWifiOnly)
     val downloadWifiOnly: StateFlow<Boolean> = _downloadWifiOnly.asStateFlow()
+    private val _darkMode = MutableStateFlow(persisted.darkMode)
+    val darkMode: StateFlow<Boolean> = _darkMode.asStateFlow()
 
     init {
         // Cold start: load store di background (jangan parse JSON 400 track di main thread).
@@ -169,6 +171,7 @@ class SonoraRepository(private val context: Context) {
         _downloadQuality.value = persisted.downloadQuality
         _streamQuality.value = persisted.streamQuality
         _downloadWifiOnly.value = persisted.downloadWifiOnly
+        _darkMode.value = persisted.darkMode
         liveStreamTracks = persisted.cachedStreamTracks
         registerTracks(persisted.savedTracks)
         _likedIds.value = persisted.likedTrackIds.toSet()
@@ -349,6 +352,12 @@ class SonoraRepository(private val context: Context) {
         persisted = persisted.copy(downloadWifiOnly = enabled)
         QualitySettings.downloadWifiOnly = enabled
         _downloadWifiOnly.value = enabled
+        saveStore()
+    }
+
+    fun setDarkMode(enabled: Boolean) {
+        persisted = persisted.copy(darkMode = enabled)
+        _darkMode.value = enabled
         saveStore()
     }
 

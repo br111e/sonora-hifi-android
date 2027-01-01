@@ -33,10 +33,12 @@ import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
@@ -115,7 +117,9 @@ fun HomeScreen(
     onToggleLike: (String) -> Unit,
     onDownloadOffline: (Track) -> Unit,
     onRemoveOffline: (Track) -> Unit,
-    onOpenEqualizer: () -> Unit
+    onOpenEqualizer: () -> Unit,
+    darkMode: Boolean = false,
+    onToggleDarkMode: () -> Unit = {}
 ) {
     var selectedChip by remember { mutableStateOf(if (offlineOnlyMode) HomeChip.OFFLINE else HomeChip.ALL) }
 
@@ -141,7 +145,7 @@ fun HomeScreen(
         contentPadding = PaddingValues(bottom = 22.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Brand Header + Refresh + Filter Pills
+        // Brand Header + Dark/Light + Refresh + Filter Pills
         item {
             Column(
                 modifier = Modifier
@@ -172,21 +176,40 @@ fun HomeScreen(
                         )
                     }
 
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(SonoraColors.CardCream)
-                            .border(1.dp, SonoraColors.LineWarm, CircleShape)
-                            .clickable { onRefreshStreams() },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            Icons.Rounded.Refresh,
-                            contentDescription = "Muat ulang stream",
-                            tint = SonoraColors.DeepInk,
-                            modifier = Modifier.size(18.dp)
-                        )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(SonoraColors.CardCream)
+                                .border(1.dp, SonoraColors.LineWarm, CircleShape)
+                                .clickable { onToggleDarkMode() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (darkMode) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                                contentDescription = if (darkMode) "Mode Terang" else "Mode Gelap",
+                                tint = SonoraColors.DeepInk,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(SonoraColors.CardCream)
+                                .border(1.dp, SonoraColors.LineWarm, CircleShape)
+                                .clickable { onRefreshStreams() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Rounded.Refresh,
+                                contentDescription = "Muat ulang stream",
+                                tint = SonoraColors.DeepInk,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
 
@@ -242,7 +265,7 @@ fun HomeScreen(
             ) {
                 Canvas(modifier = Modifier.matchParentSize()) {
                     drawCircle(
-                        color = Color.White.copy(alpha = 0.42f),
+                        color = SonoraColors.DecorativeCircle,
                         radius = size.height * 0.85f,
                         center = Offset(size.width * 0.92f, size.height * 0.14f)
                     )
@@ -937,7 +960,7 @@ fun SearchScreen(
                                 ) {
                                     Canvas(modifier = Modifier.matchParentSize()) {
                                         drawCircle(
-                                            color = Color.White.copy(alpha = 0.44f),
+                                            color = SonoraColors.DecorativeCircle,
                                             radius = size.height * 0.56f,
                                             center = Offset(size.width * 0.88f, size.height * 0.90f)
                                         )
@@ -1075,7 +1098,9 @@ fun LibraryScreen(
     downloadWifiOnly: Boolean = false,
     onSetDownloadQuality: (String) -> Unit = {},
     onSetStreamQuality: (String) -> Unit = {},
-    onSetDownloadWifiOnly: (Boolean) -> Unit = {}
+    onSetDownloadWifiOnly: (Boolean) -> Unit = {},
+    darkMode: Boolean = false,
+    onSetDarkMode: (Boolean) -> Unit = {}
 ) {
     var filter by remember { mutableStateOf(LibraryFilter.ALL) }
     var showCreatePlaylist by remember { mutableStateOf(false) }
@@ -1543,6 +1568,28 @@ fun LibraryScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
+                            text = "Mode Gelap",
+                            fontSize = 13.sp,
+                            color = SonoraColors.DeepInk,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Switch(
+                            checked = darkMode,
+                            onCheckedChange = { onSetDarkMode(it) },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = SonoraColors.CardCream,
+                                checkedTrackColor = SonoraColors.VelvetInk,
+                                uncheckedThumbColor = if (SonoraColors.isDark) SonoraColors.StoneMuted else SonoraColors.CardCream,
+                                uncheckedTrackColor = SonoraColors.LineWarm
+                            )
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
                             text = "Download hanya via Wi-Fi",
                             fontSize = 13.sp,
                             color = SonoraColors.DeepInk,
@@ -1554,7 +1601,7 @@ fun LibraryScreen(
                             colors = SwitchDefaults.colors(
                                 checkedThumbColor = SonoraColors.CardCream,
                                 checkedTrackColor = SonoraColors.VelvetInk,
-                                uncheckedThumbColor = SonoraColors.CardCream,
+                                uncheckedThumbColor = if (SonoraColors.isDark) SonoraColors.StoneMuted else SonoraColors.CardCream,
                                 uncheckedTrackColor = SonoraColors.LineWarm
                             )
                         )

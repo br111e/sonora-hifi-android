@@ -404,7 +404,7 @@ fun NowPlayingScreen(
                         val x = idx * step + step * 0.5f
                         val half = (size.height * frac) * 0.44f
                         val normPos = idx.toFloat() / (barCount - 1)
-                        val barColor = if (normPos <= progress) SonoraColors.Clay else Color(0xFFDFD6C8)
+                        val barColor = if (normPos <= progress) SonoraColors.Clay else SonoraColors.WaveInactive
                         drawLine(
                             color = barColor,
                             start = Offset(x, cy - half),

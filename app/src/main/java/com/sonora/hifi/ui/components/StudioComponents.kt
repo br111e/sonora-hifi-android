@@ -308,7 +308,7 @@ fun RemoteOrProceduralCover(
                         )
                     )
                     drawCircle(
-                        color = Color.White.copy(alpha = 0.48f),
+                        color = SonoraColors.DecorativeCircle,
                         radius = this.size.minDimension * 0.40f,
                         center = Offset(this.size.width * 0.85f, this.size.height * 0.18f)
                     )

@@ -87,19 +87,17 @@ private enum class MainTab(val label: String) {
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.light(
-                AndroidColor.parseColor("#F7F3EC"),
-                AndroidColor.parseColor("#F7F3EC")
-            ),
-            navigationBarStyle = SystemBarStyle.light(
-                AndroidColor.parseColor("#F7F3EC"),
-                AndroidColor.parseColor("#F7F3EC")
-            )
-        )
         setContent {
-            SonoraTheme {
-                SonoraAppRoot()
+            val vm: SonoraViewModel = viewModel()
+            val darkMode by vm.darkMode.collectAsState()
+            LaunchedEffect(darkMode) {
+                val barColor = if (darkMode) AndroidColor.parseColor("#151318") else AndroidColor.parseColor("#F7F3EC")
+                val style = if (darkMode) SystemBarStyle.dark(barColor) else SystemBarStyle.light(barColor, barColor)
+                enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+                window.decorView.setBackgroundColor(barColor)
+            }
+            SonoraTheme(darkTheme = darkMode) {
+                SonoraAppRoot(vm = vm)
             }
         }
     }
@@ -120,6 +118,7 @@ fun SonoraAppRoot(vm: SonoraViewModel = viewModel()) {
     val downloadQuality by vm.downloadQuality.collectAsState()
     val streamQuality by vm.streamQuality.collectAsState()
     val downloadWifiOnly by vm.downloadWifiOnly.collectAsState()
+    val darkMode by vm.darkMode.collectAsState()
     val likedIds by vm.likedIds.collectAsState()
     val eqState by vm.eqState.collectAsState()
     val navidromeConfig by vm.navidromeConfig.collectAsState()
@@ -344,7 +343,9 @@ fun SonoraAppRoot(vm: SonoraViewModel = viewModel()) {
                             onToggleLike = { vm.toggleLike(it) },
                             onDownloadOffline = { vm.downloadOffline(it) },
                             onRemoveOffline = { vm.removeOffline(it) },
-                            onOpenEqualizer = { currentTab = MainTab.EQUALIZER }
+                            onOpenEqualizer = { currentTab = MainTab.EQUALIZER },
+                            darkMode = darkMode,
+                            onToggleDarkMode = { vm.toggleDarkMode() }
                         )
 
                         MainTab.SEARCH -> SearchScreen(
@@ -398,7 +399,9 @@ fun SonoraAppRoot(vm: SonoraViewModel = viewModel()) {
                             downloadWifiOnly = downloadWifiOnly,
                             onSetDownloadQuality = { vm.setDownloadQuality(it) },
                             onSetStreamQuality = { vm.setStreamQuality(it) },
-                            onSetDownloadWifiOnly = { vm.setDownloadWifiOnly(it) }
+                            onSetDownloadWifiOnly = { vm.setDownloadWifiOnly(it) },
+                            darkMode = darkMode,
+                            onSetDarkMode = { vm.setDarkMode(it) }
                         )
 
                         MainTab.EQUALIZER -> EqualizerScreen(

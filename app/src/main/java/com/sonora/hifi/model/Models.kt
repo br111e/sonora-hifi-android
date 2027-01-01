@@ -146,7 +146,8 @@ data class PersistedStore(
     val lastQueueIsPlaylist: Boolean = false,
     val lyricOffsets: Map<String, Long> = emptyMap(),
     val searchHistory: List<SearchHistoryItem> = emptyList(),
-    val cachedMoodCategories: List<SearchCategory> = emptyList()
+    val cachedMoodCategories: List<SearchCategory> = emptyList(),
+    val darkMode: Boolean = false
 )
 
 object EqPresets {

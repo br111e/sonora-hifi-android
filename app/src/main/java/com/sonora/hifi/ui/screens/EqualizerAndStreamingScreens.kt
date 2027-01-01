@@ -91,7 +91,7 @@ fun EqualizerScreen(
         checkedThumbColor = SonoraColors.CardCream,
         checkedTrackColor = SonoraColors.VelvetInk,
         checkedBorderColor = SonoraColors.VelvetInk,
-        uncheckedThumbColor = SonoraColors.CardCream,
+        uncheckedThumbColor = if (SonoraColors.isDark) SonoraColors.StoneMuted else SonoraColors.CardCream,
         uncheckedTrackColor = SonoraColors.LineWarm,
         uncheckedBorderColor = SonoraColors.LineWarm
     )
@@ -251,7 +251,7 @@ fun EqualizerScreen(
                         strokeWidth = 1f
                     )
                     drawLine(
-                        color = Color(0xFFDCD2C2),
+                        color = SonoraColors.LineStrong,
                         start = Offset(0f, midY),
                         end = Offset(size.width, midY),
                         strokeWidth = 1.2.dp.toPx()
@@ -431,7 +431,7 @@ fun EqualizerScreen(
                                 cornerRadius = CornerRadius(radius, radius)
                             )
                             drawLine(
-                                color = Color(0xFFD5CAB8),
+                                color = SonoraColors.LineStrong,
                                 start = Offset(midX, 4.dp.toPx()),
                                 end = Offset(midX, size.height - 4.dp.toPx()),
                                 strokeWidth = 1.2.dp.toPx()

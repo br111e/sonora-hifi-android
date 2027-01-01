@@ -54,10 +54,13 @@ class SonoraViewModel(application: Application) : AndroidViewModel(application) 
     val downloadQuality: StateFlow<String> = repo.downloadQuality
     val streamQuality: StateFlow<String> = repo.streamQuality
     val downloadWifiOnly: StateFlow<Boolean> = repo.downloadWifiOnly
+    val darkMode: StateFlow<Boolean> = repo.darkMode
 
     fun setDownloadQuality(label: String) { repo.setDownloadQuality(label) }
     fun setStreamQuality(label: String) { repo.setStreamQuality(label) }
     fun setDownloadWifiOnly(enabled: Boolean) { repo.setDownloadWifiOnly(enabled) }
+    fun setDarkMode(enabled: Boolean) { repo.setDarkMode(enabled) }
+    fun toggleDarkMode() { repo.setDarkMode(!repo.darkMode.value) }
     fun addSearchHistory(query: String) { repo.addSearchHistory(query) }
     fun removeSearchHistory(query: String) { repo.removeSearchHistory(query) }
     fun clearSearchHistory() { repo.clearSearchHistory() }
